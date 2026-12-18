@@ -7,15 +7,32 @@ public enum ProjectStoreError: Error, Equatable, Sendable {
     case damaged(ProjectID)
 }
 
-public protocol ProjectStore: Sendable {
-    func save(_ project: ProjectDocument) throws
-    func load(_ id: ProjectID) throws -> ProjectDocument
-    func projectIDs() throws -> [ProjectID]
+/// One small value in one file, such as the job queue. Each save replaces the file in a single step.
+public struct StoredValue<Value: Codable & Sendable>: Sendable {
+    private let url: URL
+
+    public init(url: URL) { self.url = url }
+
+    /// Nil when nothing was saved. A damaged file is set aside for recovery, never silently overwritten.
+    public func load() -> Value? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if let value = try? JSONDecoder().decode(Value.self, from: data) { return value }
+        let spare = url.appendingPathExtension("damaged")
+        try? FileManager.default.removeItem(at: spare)
+        try? FileManager.default.moveItem(at: url, to: spare)
+        return nil
+    }
+
+    public func save(_ value: Value) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(value).write(to: url, options: .atomic)
+    }
 }
 
 /// One JSON file per project. Each save replaces the file in a single step, so a crash leaves the old one whole.
-public struct FileProjectStore: ProjectStore {
+public struct FileProjectStore: Sendable {
     private let directory: URL
+    private var trash: URL { directory.appendingPathComponent("Deleted", isDirectory: true) }
 
     public init(directory: URL) throws {
         self.directory = directory
@@ -43,8 +60,39 @@ public struct FileProjectStore: ProjectStore {
         return project
     }
 
-    public func projectIDs() throws -> [ProjectID] {
-        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    public func projectIDs() throws -> [ProjectID] { try ids(in: directory) }
+
+    /// When the project was last saved.
+    public func modificationDate(_ id: ProjectID) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url(id).path))?[.modificationDate] as? Date
+    }
+
+    // MARK: Deleting, with a way back
+
+    /// Moves a project out of the library. Nothing is erased until `deleteForever`.
+    public func moveToTrash(_ id: ProjectID) throws {
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let target = trash.appendingPathComponent(url(id).lastPathComponent)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: url(id), to: target)
+    }
+
+    public func restoreFromTrash(_ id: ProjectID) throws {
+        try FileManager.default.moveItem(at: trash.appendingPathComponent(url(id).lastPathComponent), to: url(id))
+    }
+
+    public func trashedIDs() throws -> [ProjectID] {
+        FileManager.default.fileExists(atPath: trash.path) ? try ids(in: trash) : []
+    }
+
+    public func loadTrashed(_ id: ProjectID) throws -> ProjectDocument { try FileProjectStore(directory: trash).load(id) }
+
+    public func deleteForever(_ id: ProjectID) throws {
+        try FileManager.default.removeItem(at: trash.appendingPathComponent(url(id).lastPathComponent))
+    }
+
+    private func ids(in folder: URL) throws -> [ProjectID] {
+        try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .compactMap { $0.deletingPathExtension().lastPathComponent.removingPercentEncoding }
             .map { ProjectID($0) }
