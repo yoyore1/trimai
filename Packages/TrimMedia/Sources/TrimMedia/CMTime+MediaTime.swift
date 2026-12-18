@@ -17,3 +17,16 @@ extension CMTimeRange {
         self.init(start: CMTime(range.start), end: CMTime(range.end))
     }
 }
+
+extension MediaTime {
+    /// Nil for the special values Core Media uses, such as an indefinite duration.
+    public init?(_ time: CMTime) {
+        guard time.isNumeric, time.timescale > 0 else { return nil }
+        self.init(value: time.value, timescale: Int64(time.timescale))
+    }
+
+    /// For times that start out as decimals, such as a recogniser's.
+    public init(rounding seconds: Double) {
+        self = .milliseconds(Int64((seconds * 1000).rounded()))
+    }
+}

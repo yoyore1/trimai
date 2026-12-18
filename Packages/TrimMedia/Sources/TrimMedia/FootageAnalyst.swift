@@ -1,0 +1,90 @@
+import AVFoundation
+import TrimCore
+
+/// Watches and listens to new footage, then hands what it measured to the edit engine for a first cut.
+public struct FootageAnalyst: Sendable {
+    public enum Stage: Sendable { case listening, watching, cutting }
+
+    private let listener: any Listening
+
+    public init(listener: any Listening = DeviceListener()) { self.listener = listener }
+
+    public func project(for job: ProcessingJob, originals: @Sendable (SourceAsset) -> URL, locale: Locale = .current,
+                        onStage: @Sendable (Stage) async -> Void = { _ in }) async throws -> ProjectDocument {
+        var evidence: [ClipEvidence] = []
+        for clip in job.clips { evidence.append(try await self.evidence(for: clip, url: originals(clip.asset), locale, onStage)) }
+        await onStage(.cutting)
+        try Task.checkCancellation()
+        let cut = try FirstCutBuilder.build(evidence, script: job.script, style: job.style, brief: job.brief)
+        return try ProjectDocument(id: job.id, title: job.title, material: cut.material, firstCut: cut.state, createdAt: job.createdAt)
+    }
+
+    private func evidence(for clip: JobClip, url: URL, _ locale: Locale,
+                          _ onStage: @Sendable (Stage) async -> Void) async throws -> ClipEvidence {
+        guard FileManager.default.fileExists(atPath: url.path) else { throw ImportError.missing }
+        guard clip.asset.hasAudio else {
+            return ClipEvidence(asset: clip.asset, selection: clip.selection, words: [], marks: clip.marks)
+        }
+        await onStage(.listening)
+        let loudness = try await SoundReader.loudness(of: url)
+        let words = try await words(in: url, selection: clip.selection, loudness: loudness, locale)
+        guard let words else {
+            return ClipEvidence(asset: clip.asset, selection: clip.selection, words: nil, loudness: loudness, marks: clip.marks)
+        }
+        await onStage(.watching)
+        let gaps = FirstCutBuilder.gapsWorthWatching(words: words, selection: clip.selection)
+        let motion = await MotionReader.samples(from: url, gaps: gaps, talking: Self.talking(words))
+        return ClipEvidence(asset: clip.asset, selection: clip.selection, words: words, loudness: loudness, motion: motion,
+                            marks: clip.marks)
+    }
+
+    /// Nil when speech recognition isn't possible here. The first cut then only trims long silences, and the app says so.
+    private func words(in url: URL, selection: MediaRange, loudness: LoudnessTrack?, _ locale: Locale) async throws -> [HeardWord]? {
+        var words: [HeardWord] = []
+        for part in Self.stretches(of: selection, loudness: loudness) {
+            try Task.checkCancellation()
+            let recording = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).caf")
+            defer { try? FileManager.default.removeItem(at: recording) }
+            try await SoundReader.extract(url, range: part, to: recording)
+            do {
+                words += try await listener.words(in: recording, locale: locale).map { word in
+                    HeardWord(text: word.text, range: MediaRange(start: part.start + word.range.start, end: part.start + word.range.end),
+                              confidence: word.confidence)
+                }
+            } catch is ListeningError { return nil }
+        }
+        return words
+    }
+
+    /// Splits a long clip in its quietest places, so no word is ever cut in two for the recogniser.
+    static func stretches(of selection: MediaRange, loudness: LoudnessTrack?, longest: Double = 50) -> [MediaRange] {
+        guard let loudness, selection.duration.seconds > longest else { return [selection] }
+        let step = loudness.step.seconds
+        var result: [MediaRange] = []
+        var start = selection.start
+        while (selection.end - start).seconds > longest {
+            let low = Int((start.seconds + longest * 0.5) / step)
+            let high = min(loudness.decibels.count - 10, Int((start.seconds + longest) / step))
+            guard low < high else { break }
+            // The quietest 200 milliseconds, not the quietest instant.
+            let quietest = (low..<high).min { a, b in
+                loudness.decibels[a..<(a + 10)].reduce(0, +) < loudness.decibels[b..<(b + 10)].reduce(0, +)
+            } ?? high
+            let end = MediaTime(rounding: (Double(quietest) + 5) * step)
+            result.append(MediaRange(start: start, end: end))
+            start = end
+        }
+        result.append(MediaRange(start: start, end: selection.end))
+        return result
+    }
+
+    private static func talking(_ words: [HeardWord]) -> [MediaRange] {
+        words.reduce(into: []) { ranges, word in
+            if let last = ranges.last, word.range.start - last.end < .milliseconds(400), (word.range.end - last.start).seconds < 2 {
+                ranges[ranges.count - 1] = MediaRange(start: last.start, end: word.range.end)
+            } else {
+                ranges.append(word.range)
+            }
+        }.filter { $0.duration.seconds > 0.6 }
+    }
+}
