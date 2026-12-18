@@ -18,6 +18,9 @@ public struct MediaTime: Hashable, Comparable, Codable, Sendable {
     public static func seconds(_ seconds: Int64) -> MediaTime { .init(value: seconds, timescale: 1) }
     public static func milliseconds(_ ms: Int64) -> MediaTime { .init(value: ms, timescale: 1000) }
 
+    /// For times that start out as decimals, such as a finger on a timeline.
+    public init(rounding seconds: Double) { self = .milliseconds(Int64((seconds * 1000).rounded())) }
+
     /// For display and interface maths only. Never store the result as an edit.
     public var seconds: Double { Double(value) / Double(timescale) }
 

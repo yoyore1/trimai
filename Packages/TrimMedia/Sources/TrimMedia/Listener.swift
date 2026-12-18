@@ -29,7 +29,7 @@ public struct DeviceListener: Listening {
 
 /// Apple's newer recogniser, which is built for long recordings.
 @available(iOS 26, macOS 26, *)
-private struct NewerListener {
+struct NewerListener {
     /// Nil when this phone or language doesn't support it.
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord]? {
         guard SpeechTranscriber.isAvailable, let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return nil }

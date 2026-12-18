@@ -20,10 +20,15 @@ public struct RenderPlan: Hashable, Sendable {
 
     /// The cut as it stands.
     public init(project: ProjectDocument, originals: (SourceAsset) -> URL) {
-        let state = project.state
+        self.init(state: project.state, material: project.material, originals: originals)
+    }
+
+    /// Any cut of this footage, including a suggestion nobody has accepted yet.
+    public init(state: EditState, material: SourceMaterial, originals: (SourceAsset) -> URL) {
+        let timeline = state.timeline(in: material)
         var pieces: [Piece] = []
-        for clip in project.timeline.clips {
-            guard let asset = project.material.asset(clip.assetID) else { continue }
+        for clip in timeline.clips {
+            guard let asset = material.asset(clip.assetID) else { continue }
             let (url, zoom) = (originals(asset), state.edits[clip.segmentID]?.zoom)
             // Footage that simply carries on stays in one piece, so there is no needless join to hear.
             if let last = pieces.last, last.url == url, last.zoom == zoom, last.source.end == clip.source.start {
@@ -33,7 +38,7 @@ public struct RenderPlan: Hashable, Sendable {
                 pieces.append(Piece(url: url, source: clip.source, start: clip.start, zoom: zoom))
             }
         }
-        self.init(pieces: pieces, captions: project.captionLines, captionStyle: state.captions.style,
+        self.init(pieces: pieces, captions: CaptionBuilder.lines(for: timeline, material: material, settings: state.captions), captionStyle: state.captions.style,
                   captionPlacement: state.captions.placement, shape: state.shape)
     }
 
@@ -46,6 +51,16 @@ public struct RenderPlan: Hashable, Sendable {
         }
         return RenderPlan(pieces: pieces, captions: [], captionStyle: .classic, captionPlacement: .bottom,
                           shape: project.state.shape)
+    }
+
+    /// Plain stretches of footage, one after another.
+    public init(clips: [(url: URL, range: MediaRange)], shape: OutputShape) {
+        var cursor = MediaTime.zero
+        let pieces = clips.map { clip -> Piece in
+            defer { cursor += clip.range.duration }
+            return Piece(url: clip.url, source: clip.range, start: cursor, zoom: nil)
+        }
+        self.init(pieces: pieces, captions: [], captionStyle: .classic, captionPlacement: .bottom, shape: shape)
     }
 
     init(pieces: [Piece], captions: [CaptionLine], captionStyle: CaptionStyle, captionPlacement: CaptionPlacement,

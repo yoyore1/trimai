@@ -43,26 +43,39 @@ enum TestClip {
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         writer.startSession(atSourceTime: .zero)
 
-        let count = Int((seconds * Double(fps)).rounded())
-        var tone = 0
-        for index in 0..<count {
-            while !video.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+        // Picture and sound are fed separately, because the writer holds one back until the other catches up.
+        let frames = Int((seconds * Double(fps)).rounded())
+        async let picture: Void = feed(video, count: frames) { index in
             let isMoving = movement?.contains(Double(index) / Double(fps)) ?? false
-            guard let buffer = frame(index, stored, upright: size, isRotated: isRotated, isMoving: isMoving, pool: pixels.pixelBufferPool) else { continue }
-            pixels.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps)))
-            // Sound and picture are written side by side, because the writer waits for whichever is behind.
-            if let audio, let tones, index % fps == fps - 1 || index == count - 1 {
-                let end = min(Int(Double(index + 1) / Double(fps) * 44_100), Int(seconds * 44_100))
-                while !audio.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
-                if end > tone, let sound = sound(tone..<end, tones: tones) { audio.append(sound) }
-                tone = end
+            guard writer.status == .writing,
+                  let buffer = frame(index, stored, upright: size, isRotated: isRotated, isMoving: isMoving, pool: pixels.pixelBufferPool) else { return false }
+            return pixels.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps)))
+        }
+        if let audio, let tones {
+            let (batch, total) = (4_410, Int(seconds * 44_100))
+            await feed(audio, count: (total + batch - 1) / batch) { index in
+                guard writer.status == .writing, let sound = sound(index * batch..<min((index + 1) * batch, total), tones: tones) else { return false }
+                return audio.append(sound)
             }
         }
-        video.markAsFinished()
-        audio?.markAsFinished()
+        await picture
         await writer.finishWriting()
         if let error = writer.error { throw error }
         return url
+    }
+
+    private static func feed(_ input: AVAssetWriterInput, count: Int, _ append: @escaping (Int) -> Bool) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            var index = 0
+            input.requestMediaDataWhenReady(on: DispatchQueue(label: "trim.test.feed")) {
+                while input.isReadyForMoreMediaData, index <= count {
+                    if index < count, append(index) { index += 1; continue }
+                    index = count + 1
+                    input.markAsFinished()
+                    done.resume()
+                }
+            }
+        }
     }
 
     /// Bands from top to bottom, white for one and black for zero. A red square marks the top left.

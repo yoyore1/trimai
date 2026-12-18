@@ -24,9 +24,4 @@ extension MediaTime {
         guard time.isNumeric, time.timescale > 0 else { return nil }
         self.init(value: time.value, timescale: Int64(time.timescale))
     }
-
-    /// For times that start out as decimals, such as a recogniser's.
-    public init(rounding seconds: Double) {
-        self = .milliseconds(Int64((seconds * 1000).rounded()))
-    }
 }

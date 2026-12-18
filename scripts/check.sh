@@ -17,14 +17,18 @@ failed=0
 say() { printf '\n== %s\n' "$1"; }
 result() { if [ "$1" -eq 0 ]; then echo "PASSED: $2"; else echo "FAILED: $2"; failed=1; fi; }
 # Shows what matters. The full log is kept next to the results.
-important() { grep -E "error:|Fatal error|failed|recorded an issue|Test run with|Executed [0-9]+ test|\*\* " | grep -vE "^[[:space:]]*(builtin|cd |export )" | sort -u | head -80; }
+important() { grep -E "^SPEECH:|error:|Fatal error|failed|recorded an issue|Test run with|Executed [0-9]+ test|\*\* " | grep -vE "^[[:space:]]*(builtin|cd |export )" | sort -u | head -80; }
+
+# A stuck test stops the check instead of holding it up for an hour.
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 packages() {
   for name in TrimCore TrimMedia; do
     say "$name"
-    swift test --package-path "Packages/$name" --scratch-path "$build/$name" >"$results/$name.log" 2>&1
+    limit 900 swift test --package-path "Packages/$name" --scratch-path "$build/$name" >"$results/$name.log" 2>&1
     local code=$?
     important <"$results/$name.log"
+    [ $code -eq 0 ] || tail -25 "$results/$name.log"
     result $code "$name tests"
   done
 }

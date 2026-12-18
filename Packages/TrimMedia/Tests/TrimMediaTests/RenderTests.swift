@@ -22,7 +22,7 @@ private func frames(_ asset: AVAsset, _ composition: AVVideoComposition? = nil, 
     return result
 }
 
-@Suite("Rendering a cut", .serialized) struct RenderTests {
+@Suite("Rendering a cut", .serialized, .timeLimit(.minutes(3))) struct RenderTests {
     @Test func savedFileMatchesThePreviewFrameForFrame() async throws {
         let (project, clip) = try await coffee()
         let plan = RenderPlan(project: project) { _ in clip }

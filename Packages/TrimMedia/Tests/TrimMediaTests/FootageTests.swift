@@ -17,7 +17,7 @@ private struct ScriptedListener: Listening {
     }
 }
 
-@Suite("Taking in footage") struct FootageTests {
+@Suite("Taking in footage", .serialized, .timeLimit(.minutes(3))) struct FootageTests {
     @Test func importKeepsOneUntouchedCopy() async throws {
         let clip = try await TestClip.make(seconds: 2, isRotated: true)
         let home = TestClip.folder
