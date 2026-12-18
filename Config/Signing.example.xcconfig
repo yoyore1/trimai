@@ -1,0 +1,3 @@
+// Copy to Signing.local.xcconfig, which Git ignores. Never commit real values.
+TRIM_BUNDLE_ID = com.yourcompany.trimai
+DEVELOPMENT_TEAM = YOURTEAMID
