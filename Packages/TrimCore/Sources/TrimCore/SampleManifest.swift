@@ -43,7 +43,7 @@ public struct SampleManifest: Decodable, Sendable {
                                  kind: moment.kind, title: moment.title, words: words, attachedTo: moment.attachedTo)
         }
         let asset = SourceAsset(id: clip.id, fileName: clip.fileName, duration: .milliseconds(clip.durationMs),
-                                hasAudio: clip.hasAudio)
+                                hasAudio: clip.hasAudio, origin: .sample)
         let material = try SourceMaterial(assets: [asset], segments: segments,
                                           takeGroups: takeGroups.map { TakeGroup(id: $0.id, title: $0.title, takes: $0.takes) })
         let order = try firstCut.map { cut -> TimelineSlot in

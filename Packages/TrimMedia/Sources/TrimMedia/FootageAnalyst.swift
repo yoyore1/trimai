@@ -19,6 +19,19 @@ public struct FootageAnalyst: Sendable {
         return try ProjectDocument(id: job.id, title: job.title, material: cut.material, firstCut: cut.state, createdAt: job.createdAt)
     }
 
+    /// The new lines in a short extra recording, ready to drop into a project that already exists.
+    public func pickup(_ asset: SourceAsset, url: URL, locale: Locale = .current) async throws -> [SourceSegment] {
+        let cut = try FirstCutBuilder.build([await evidence(for: JobClip(asset: asset), url: url, locale, { _ in })])
+        let kept = Set(cut.state.timeline(in: cut.material).segmentIDs)
+        let lines = cut.material.segments.filter { kept.contains($0.id) && $0.kind != .silence }.map { line in
+            // A line that followed one of the pickup's own takes stands on its own here.
+            SourceSegment(id: line.id, assetID: line.assetID, range: line.range, kind: line.kind, title: line.title, words: line.words)
+        }
+        if !lines.isEmpty { return lines }
+        return [SourceSegment(id: SegmentID("\(asset.id)-s1"), assetID: asset.id, range: MediaRange(start: .zero, end: asset.duration),
+                              kind: .action, title: "New shot")]
+    }
+
     private func evidence(for clip: JobClip, url: URL, _ locale: Locale,
                           _ onStage: @Sendable (Stage) async -> Void) async throws -> ClipEvidence {
         guard FileManager.default.fileExists(atPath: url.path) else { throw ImportError.missing }
