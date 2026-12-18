@@ -1,0 +1,174 @@
+{
+  "formatVersion": 1,
+  "note": "Hand-written sample data. Word times are placeholders because the clip has no sound. Replace the timing and words together when real footage arrives.",
+  "projectID": "sample-sweet-coffee",
+  "title": "Sweet Coffee",
+  "clip": {
+    "id": "coffee",
+    "fileName": "raw0.mp4",
+    "durationMs": 24000,
+    "hasAudio": false
+  },
+  "moments": [
+    {
+      "id": "miss",
+      "kind": "speech",
+      "title": "False start",
+      "startMs": 0,
+      "endMs": 2000,
+      "words": [
+        { "text": "I", "startMs": 250, "endMs": 585 },
+        { "text": "stopped", "startMs": 625, "endMs": 960 },
+        { "text": "buying…", "startMs": 1000, "endMs": 1335 },
+        { "text": "Wait.", "startMs": 1375, "endMs": 1710 }
+      ]
+    },
+    {
+      "id": "pause",
+      "kind": "silence",
+      "title": "Long pause",
+      "startMs": 2000,
+      "endMs": 5000,
+      "words": []
+    },
+    {
+      "id": "A",
+      "kind": "speech",
+      "title": "First opening",
+      "startMs": 5000,
+      "endMs": 8000,
+      "words": [
+        { "text": "I", "startMs": 5250, "endMs": 5710 },
+        { "text": "stopped", "startMs": 5750, "endMs": 6210 },
+        { "text": "buying", "startMs": 6250, "endMs": 6710 },
+        { "text": "seven-dollar", "startMs": 6750, "endMs": 7210 },
+        { "text": "lattes.", "startMs": 7250, "endMs": 7710 }
+      ]
+    },
+    {
+      "id": "code",
+      "kind": "speech",
+      "title": "Discount line",
+      "startMs": 8000,
+      "endMs": 11000,
+      "words": [
+        { "text": "Use", "startMs": 8250, "endMs": 9043 },
+        { "text": "code", "startMs": 9083, "endMs": 9876 },
+        { "text": "BEAN15.", "startMs": 9916, "endMs": 10709 }
+      ],
+      "attachedTo": "A"
+    },
+    {
+      "id": "restart",
+      "kind": "speech",
+      "title": "Restart",
+      "startMs": 11000,
+      "endMs": 13000,
+      "words": [
+        { "text": "One", "startMs": 11250, "endMs": 11710 },
+        { "text": "more", "startMs": 11750, "endMs": 12210 },
+        { "text": "time.", "startMs": 12250, "endMs": 12710 }
+      ]
+    },
+    {
+      "id": "B",
+      "kind": "speech",
+      "title": "Second opening",
+      "startMs": 13000,
+      "endMs": 16000,
+      "words": [
+        { "text": "You", "startMs": 13250, "endMs": 13710 },
+        { "text": "make", "startMs": 13750, "endMs": 14210 },
+        { "text": "this", "startMs": 14250, "endMs": 14710 },
+        { "text": "at", "startMs": 14750, "endMs": 15210 },
+        { "text": "home?", "startMs": 15250, "endMs": 15710 }
+      ]
+    },
+    {
+      "id": "brand",
+      "kind": "speech",
+      "title": "Product line",
+      "startMs": 16000,
+      "endMs": 18000,
+      "words": [
+        { "text": "This", "startMs": 16250, "endMs": 16585 },
+        { "text": "is", "startMs": 16625, "endMs": 16960 },
+        { "text": "Sweet", "startMs": 17000, "endMs": 17335 },
+        { "text": "Coffee.", "startMs": 17375, "endMs": 17710 }
+      ]
+    },
+    {
+      "id": "pour",
+      "kind": "action",
+      "title": "The pour",
+      "startMs": 18000,
+      "endMs": 21000,
+      "words": []
+    },
+    {
+      "id": "hold",
+      "kind": "action",
+      "title": "Extra hold",
+      "startMs": 21000,
+      "endMs": 22000,
+      "words": []
+    },
+    {
+      "id": "ending",
+      "kind": "speech",
+      "title": "Ending",
+      "startMs": 22000,
+      "endMs": 24000,
+      "words": [
+        { "text": "Ice.", "startMs": 22250, "endMs": 22710 },
+        { "text": "Milk.", "startMs": 22750, "endMs": 23210 },
+        { "text": "Done.", "startMs": 23250, "endMs": 23710 }
+      ]
+    }
+  ],
+  "takeGroups": [
+    {
+      "id": "opening",
+      "title": "Opening",
+      "takes": [
+        "A",
+        "B"
+      ],
+      "chosen": "A"
+    }
+  ],
+  "firstCut": [
+    {
+      "takes": "opening"
+    },
+    {
+      "segment": "brand"
+    },
+    {
+      "segment": "pour"
+    },
+    {
+      "segment": "ending"
+    },
+    {
+      "segment": "code"
+    }
+  ],
+  "brief": [
+    {
+      "id": "brand-mention",
+      "title": "Mention Sweet Coffee",
+      "spoken": "Sweet Coffee"
+    },
+    {
+      "id": "spoken-offer",
+      "title": "Say “Use code BEAN15”",
+      "spoken": "Use code BEAN15"
+    },
+    {
+      "id": "length",
+      "title": "Under 15 seconds",
+      "shorterThanMs": 15000
+    }
+  ]
+}

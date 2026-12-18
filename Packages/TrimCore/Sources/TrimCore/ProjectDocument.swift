@@ -1,0 +1,223 @@
+import Foundation
+
+public struct Revision: Hashable, Codable, Sendable {
+    public let number: Int
+    public let summary: String
+    public let state: EditState
+    public let hash: String
+
+    init(number: Int, summary: String, state: EditState) {
+        self.number = number
+        self.summary = summary
+        self.state = state
+        hash = StableHash.of(state)
+    }
+}
+
+public struct Version: Hashable, Codable, Sendable {
+    public let id: VersionID
+    public let number: Int
+    public let parent: VersionID?
+    public internal(set) var revisions: [Revision]
+    public internal(set) var position: Int
+    /// Never reused, so a suggestion written for an undone revision can't match a newer one.
+    var nextRevision: Int
+
+    public var current: Revision { revisions[position] }
+    public var currentRevisionID: RevisionID { revisionID(current) }
+    public var canUndo: Bool { position > 0 }
+    public var canRedo: Bool { position < revisions.count - 1 }
+
+    func revisionID(_ revision: Revision) -> RevisionID { RevisionID("v\(number)-r\(revision.number)") }
+
+    init(number: Int, parent: VersionID?, state: EditState, summary: String) {
+        id = VersionID("v\(number)")
+        self.number = number
+        self.parent = parent
+        revisions = [Revision(number: 1, summary: summary, state: state)]
+        position = 0
+        nextRevision = 2
+    }
+}
+
+/// A file that was rendered and checked. It keeps its own copy of the edit, so later changes can't rewrite it.
+public struct ExportRecord: Hashable, Codable, Sendable {
+    public let id: ExportID
+    public let versionID: VersionID
+    public let revisionID: RevisionID
+    public let state: EditState
+    public let fileName: String
+    public let duration: MediaTime
+    public let date: Date
+}
+
+/// Before and after for a suggestion, worked out without changing the project.
+public struct ProposalPreview: Sendable {
+    public let proposal: Proposal
+    public let state: EditState
+    public let before: MediaTime
+    public let after: MediaTime
+    public let results: [RequirementResult]
+}
+
+public struct ProjectDocument: Hashable, Codable, Sendable {
+    public static let currentSchema = 1
+
+    public let schemaVersion: Int
+    public let id: ProjectID
+    public var title: String
+    /// Hand-written sample data. The interface must label it.
+    public let isSample: Bool
+    public let material: SourceMaterial
+    public private(set) var versions: [Version]
+    public private(set) var currentVersionID: VersionID
+    public private(set) var exports: [ExportRecord]
+
+    /// A new project takes only what it is given. Nothing carries over from another client's work.
+    public init(id: ProjectID = .unique(), title: String, material: SourceMaterial, firstCut: EditState,
+                isSample: Bool = false) throws {
+        try material.validate()
+        try firstCut.validate(in: material)
+        guard !firstCut.timeline(in: material).clips.isEmpty else { throw EditError.wouldRemoveEverything }
+        schemaVersion = Self.currentSchema
+        self.id = id
+        self.title = title
+        self.isSample = isSample
+        self.material = material
+        let version = Version(number: 1, parent: nil, state: firstCut, summary: "First cut")
+        versions = [version]
+        currentVersionID = version.id
+        exports = []
+    }
+
+    // MARK: Reading
+
+    public var version: Version { versions[currentIndex] }
+    public var state: EditState { version.current.state }
+    public var timeline: Timeline { state.timeline(in: material) }
+    public var captionLines: [CaptionLine] {
+        CaptionBuilder.lines(for: timeline, material: material, settings: state.captions)
+    }
+    public var briefResults: [RequirementResult] { BriefChecker.results(for: state, material: material) }
+    public func version(_ id: VersionID) -> Version? { versions.first { $0.id == id } }
+
+    /// True when the revision on screen has already been saved as a file.
+    public var isCurrentRevisionSaved: Bool { exports.contains { $0.revisionID == version.currentRevisionID } }
+
+    private var currentIndex: Int { versions.firstIndex { $0.id == currentVersionID }! }
+
+    // MARK: Editing
+
+    public mutating func apply(_ operations: [EditOperation], origin: EditOrigin = .creator, summary: String) throws {
+        try commit(state.applying(operations, origin: origin, material: material), summary: summary)
+    }
+
+    public func preview(_ proposal: Proposal) throws -> ProposalPreview {
+        let current = version.currentRevisionID
+        guard proposal.baseRevision == current else {
+            throw EditError.staleRevision(expected: current, received: proposal.baseRevision)
+        }
+        for id in proposal.preserve where material.segment(id) == nil { throw EditError.unknownSegment(id) }
+        let known = Set((state.brief?.requirements ?? []).map(\.id))
+        for id in proposal.requiresReview where !known.contains(id) { throw EditError.unknownRequirement(id) }
+
+        let next = try state.applying(proposal.operations, origin: .proposal, material: material)
+        let after = next.timeline(in: material)
+        for id in proposal.preserve {
+            guard let before = timeline.clip(for: id) else { continue }
+            guard after.clip(for: id)?.source == before.source else { throw EditError.breaksPreserve(id) }
+        }
+        return ProposalPreview(proposal: proposal, state: next, before: timeline.duration, after: after.duration,
+                               results: BriefChecker.results(for: next, material: material))
+    }
+
+    public mutating func accept(_ proposal: Proposal, summary: String) throws {
+        try commit(preview(proposal).state, summary: summary)
+    }
+
+    public mutating func undo() throws {
+        guard version.canUndo else { throw EditError.nothingToUndo }
+        versions[currentIndex].position -= 1
+    }
+
+    public mutating func redo() throws {
+        guard version.canRedo else { throw EditError.nothingToRedo }
+        versions[currentIndex].position += 1
+    }
+
+    private mutating func commit(_ next: EditState, summary: String) throws {
+        guard !isCurrentRevisionSaved else { throw EditError.versionIsSaved(currentVersionID) }
+        guard next != state else { return }
+        var version = self.version
+        version.revisions.removeSubrange((version.position + 1)...)
+        version.revisions.append(Revision(number: version.nextRevision, summary: summary, state: next))
+        version.nextRevision += 1
+        version.position = version.revisions.count - 1
+        versions[currentIndex] = version
+    }
+
+    // MARK: Versions and saved files
+
+    /// Copies the edit into a new draft and opens it. The parent isn't touched.
+    @discardableResult
+    public mutating func makeVersion(from id: VersionID? = nil) throws -> VersionID {
+        let parentID = id ?? currentVersionID
+        guard let parent = version(parentID) else { throw EditError.unknownVersion(parentID) }
+        let number = (versions.map(\.number).max() ?? 0) + 1
+        let child = Version(number: number, parent: parentID, state: parent.current.state,
+                            summary: "Copied from version \(parent.number)")
+        versions.append(child)
+        currentVersionID = child.id
+        return child.id
+    }
+
+    public mutating func open(_ id: VersionID) throws {
+        guard version(id) != nil else { throw EditError.unknownVersion(id) }
+        currentVersionID = id
+    }
+
+    /// For example "Sweet-Coffee-V2-Hook2-Clean.mp4".
+    public var exportFileName: String {
+        let safeTitle = title.split { !($0.isLetter || $0.isNumber) }.joined(separator: "-")
+        var parts = [safeTitle.isEmpty ? "Video" : safeTitle, "V\(version.number)"]
+        if let group = material.takeGroups.first, let take = state.chosenTakes[group.id],
+           let hook = group.takes.firstIndex(of: take) {
+            parts.append("Hook\(hook + 1)")
+        }
+        parts.append(state.captions.isOn ? "Captions" : "Clean")
+        return parts.joined(separator: "-") + ".mp4"
+    }
+
+    /// Call only after the file has been rendered and checked. `revision` is the one that was rendered, which
+    /// may no longer be the one on screen.
+    public mutating func recordExport(revision: RevisionID, fileName: String, duration: MediaTime, date: Date) throws {
+        for version in versions {
+            guard let rendered = version.revisions.first(where: { version.revisionID($0) == revision }) else { continue }
+            exports.append(ExportRecord(id: .unique(), versionID: version.id, revisionID: revision,
+                                        state: rendered.state, fileName: fileName, duration: duration, date: date))
+            return
+        }
+        throw EditError.staleRevision(expected: version.currentRevisionID, received: revision)
+    }
+
+    // MARK: Safety after loading
+
+    public func validate() throws {
+        func fail(_ reason: String) -> EditError { .invalidProject(reason) }
+        try material.validate()
+        guard !versions.isEmpty, Set(versions.map(\.id)).count == versions.count else {
+            throw fail("The list of versions is damaged")
+        }
+        guard version(currentVersionID) != nil else { throw EditError.unknownVersion(currentVersionID) }
+        for version in versions {
+            guard version.revisions.indices.contains(version.position) else { throw fail("The edit history is damaged") }
+            guard version.revisions.allSatisfy({ $0.number < version.nextRevision }) else {
+                throw fail("The edit history is out of order")
+            }
+            for revision in version.revisions {
+                guard revision.hash == StableHash.of(revision.state) else { throw fail("A saved edit has been altered") }
+                try revision.state.validate(in: material)
+            }
+        }
+    }
+}
