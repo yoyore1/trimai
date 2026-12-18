@@ -78,10 +78,25 @@ private struct WireOperation: Decodable {
         case "trimRange":
             let box = try open(decoder, allowing: ["type", "segmentID", "range"])
             value = .trimRange(try segment(box), to: try box.decode(MediaRange.self, forKey: AnyCodingKey("range")))
+        case "cutRange":
+            let box = try open(decoder, allowing: ["type", "segmentID", "range"])
+            value = .cutRange(try segment(box), try box.decode(MediaRange.self, forKey: AnyCodingKey("range")))
+        case "moveRange":
+            let box = try open(decoder, allowing: ["type", "segmentID", "after"])
+            value = .move(try segment(box), after: try box.decodeIfPresent(SegmentID.self, forKey: AnyCodingKey("after")))
         case "setCaptions":
             let box = try open(decoder, allowing: ["type", "on"])
             value = .setCaptions(try box.decode(Bool.self, forKey: AnyCodingKey("on")))
-        case "changePace", "crop", "zoom":
+        case "changePace":
+            let box = try open(decoder, allowing: ["type", "pace"])
+            value = .setPace(try box.decode(Pace.self, forKey: AnyCodingKey("pace")))
+        case "crop":
+            let box = try open(decoder, allowing: ["type", "shape"])
+            value = .setShape(try box.decode(OutputShape.self, forKey: AnyCodingKey("shape")))
+        case "zoom":
+            let box = try open(decoder, allowing: ["type", "segmentID", "percent"])
+            value = .zoom(try segment(box), Zoom(percent: try box.decode(Int.self, forKey: AnyCodingKey("percent"))))
+        case "changeSpeed", "addMusic", "addEffect":
             throw EditError.unsupportedOperation(type)
         default:
             throw EditError.malformedProposal("The suggestion has an unknown edit type")

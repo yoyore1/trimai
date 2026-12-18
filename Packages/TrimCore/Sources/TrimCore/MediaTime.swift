@@ -80,4 +80,21 @@ public struct MediaRange: Hashable, Codable, Sendable {
     public func contains(_ time: MediaTime) -> Bool { time >= start && time < end }
     public func contains(_ other: MediaRange) -> Bool { other.start >= start && other.end <= end }
     public func overlaps(_ other: MediaRange) -> Bool { start < other.end && other.start < end }
+
+    public func clamped(to limits: MediaRange) -> MediaRange? {
+        let result = MediaRange(start: max(start, limits.start), end: min(end, limits.end))
+        return result.start < result.end ? result : nil
+    }
+
+    /// What is left after cutting these parts out. The parts can be in any order.
+    public func removing(_ parts: [MediaRange]) -> [MediaRange] {
+        var pieces: [MediaRange] = []
+        var cursor = start
+        for part in parts.sorted(by: { $0.start < $1.start }) {
+            if part.start > cursor, cursor < end { pieces.append(MediaRange(start: cursor, end: min(part.start, end))) }
+            cursor = max(cursor, part.end)
+        }
+        if cursor < end { pieces.append(MediaRange(start: cursor, end: end)) }
+        return pieces
+    }
 }

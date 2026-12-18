@@ -12,6 +12,13 @@ public struct TimelineClip: Hashable, Codable, Sendable {
     public var range: MediaRange { MediaRange(start: start, end: end) }
 }
 
+/// A point in the cut where the footage jumps. Tapping one plays into and out of it.
+public struct Join: Hashable, Sendable {
+    public let time: MediaTime
+    public let before: SegmentID
+    public let after: SegmentID
+}
+
 /// The finished order of clips. Playback and export are both built from this one value.
 public struct Timeline: Hashable, Codable, Sendable {
     public let clips: [TimelineClip]
@@ -19,8 +26,17 @@ public struct Timeline: Hashable, Codable, Sendable {
     public var duration: MediaTime { clips.last?.end ?? .zero }
     public var segmentIDs: [SegmentID] { clips.map(\.segmentID) }
 
+    /// The first piece of a moment. A moment with words cut from its middle has several.
     public func clip(for id: SegmentID) -> TimelineClip? { clips.first { $0.segmentID == id } }
+    public func clips(for id: SegmentID) -> [TimelineClip] { clips.filter { $0.segmentID == id } }
     public func clip(at time: MediaTime) -> TimelineClip? { clips.first { $0.range.contains(time) } }
+
+    public var joins: [Join] {
+        zip(clips, clips.dropFirst()).compactMap { a, b in
+            if a.assetID == b.assetID, a.source.end == b.source.start { return nil }
+            return Join(time: b.start, before: a.segmentID, after: b.segmentID)
+        }
+    }
 
     /// Used by Compare to show the same instant in the original.
     public func sourceTime(at time: MediaTime) -> (asset: AssetID, time: MediaTime)? {
@@ -64,40 +80,87 @@ extension Timeline {
     }
 }
 
-public struct CaptionLine: Hashable, Sendable {
+public struct CaptionWord: Hashable, Sendable {
+    public let id: WordID
     public let text: String
-    public let wordIDs: [WordID]
     public let range: MediaRange
+}
+
+public struct CaptionLine: Hashable, Sendable {
+    public let words: [CaptionWord]
+    /// How long it stays on screen. It can outlast the last word a little so it can be read.
+    public let range: MediaRange
+
+    public var text: String { words.map(\.text).joined(separator: " ") }
+    public var wordIDs: [WordID] { words.map(\.id) }
 }
 
 public enum CaptionBuilder {
     /// Lines come only from words still heard in the cut, so captions can't show a removed line.
     public static func lines(for timeline: Timeline, material: SourceMaterial, settings: CaptionSettings,
                              maxCharacters: Int = 24,
-                             longestPause: MediaTime = .milliseconds(600)) -> [CaptionLine] {
+                             longestPause: MediaTime = .milliseconds(600),
+                             shortestLine: MediaTime = .milliseconds(700)) -> [CaptionLine] {
         guard settings.isOn else { return [] }
-        var lines: [CaptionLine] = []
-        var current: [KeptWord] = []
-
-        func text(_ words: [KeptWord]) -> String {
-            words.map { settings.corrections[$0.word.id] ?? $0.word.text }.joined(separator: " ")
-        }
-        func flush() {
-            guard let first = current.first, let last = current.last else { return }
-            lines.append(CaptionLine(text: text(current), wordIDs: current.map(\.word.id),
-                                     range: MediaRange(start: first.range.start, end: last.range.end)))
-            current = []
-        }
-        for word in timeline.keptWords(in: material) {
-            if let last = current.last {
-                let newMoment = last.segmentID != word.segmentID
-                let longPause = word.range.start - last.range.end > longestPause
-                let tooLong = text(current + [word]).count > maxCharacters
-                if newMoment || longPause || tooLong { flush() }
+        var groups: [[CaptionWord]] = []
+        var segment: SegmentID?
+        for kept in timeline.keptWords(in: material) {
+            let word = CaptionWord(id: kept.word.id, text: settings.corrections[kept.word.id] ?? kept.word.text,
+                                   range: kept.range)
+            let length = (groups.last ?? []).reduce(0) { $0 + $1.text.count + 1 } + word.text.count
+            if let last = groups.last?.last, segment == kept.segmentID, length <= maxCharacters,
+               word.range.start - last.range.end <= longestPause {
+                groups[groups.count - 1].append(word)
+            } else {
+                groups.append([word])
             }
-            current.append(word)
+            segment = kept.segmentID
         }
-        flush()
-        return lines
+        return groups.enumerated().map { index, words in
+            let start = words[0].range.start
+            var end = words[words.count - 1].range.end
+            // Hold a short line long enough to read, but never over the next one or past the video.
+            let limit = index + 1 < groups.count ? groups[index + 1][0].range.start : timeline.duration
+            end = min(max(end, start + shortestLine), max(end, limit))
+            return CaptionLine(words: words, range: MediaRange(start: start, end: end))
+        }
+    }
+}
+
+/// How one stretch of the original ended up, for the Cuts list.
+public struct MomentReport: Hashable, Sendable, Identifiable {
+    public enum Status: Hashable, Sendable {
+        case kept(at: MediaTime)
+        /// A pause that follows the pace.
+        case shortened(to: MediaTime)
+        case removed(CutReason?)
+        /// Another take of the same line is in the cut.
+        case otherTake
+    }
+
+    public let segment: SourceSegment
+    public let status: Status
+    public let isProtected: Bool
+    public var id: SegmentID { segment.id }
+    public var isInCut: Bool { if case .kept = status { true } else { false } }
+}
+
+extension EditState {
+    public func report(in material: SourceMaterial) -> [MomentReport] {
+        let timeline = timeline(in: material)
+        return material.segments.map { segment in
+            let clips = timeline.clips(for: segment.id)
+            let status: MomentReport.Status
+            if let first = clips.first {
+                let total = clips.reduce(MediaTime.zero) { $0 + $1.source.duration }
+                status = followsPace(segment) && total < segment.range.duration
+                    ? .shortened(to: total) : .kept(at: first.start)
+            } else if let group = material.takeGroup(containing: segment.id), chosenTakes[group.id] != segment.id {
+                status = .otherTake
+            } else {
+                status = .removed(edits[segment.id]?.reason ?? (segment.kind == .silence ? .pause : nil))
+            }
+            return MomentReport(segment: segment, status: status, isProtected: isProtected(segment.id))
+        }
     }
 }

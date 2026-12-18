@@ -1,0 +1,395 @@
+import Foundation
+
+public struct HeardWord: Hashable, Codable, Sendable {
+    public let text: String
+    public let range: MediaRange
+    /// From 0 to 1, when the recogniser gives one.
+    public let confidence: Double?
+
+    public init(text: String, range: MediaRange, confidence: Double? = nil) {
+        self.text = text
+        self.range = range
+        self.confidence = confidence
+    }
+}
+
+/// How loud the clip is in each short step, in decibels below full scale.
+public struct LoudnessTrack: Hashable, Codable, Sendable {
+    public let step: MediaTime
+    public let decibels: [Float]
+
+    public init(step: MediaTime, decibels: [Float]) {
+        self.step = step
+        self.decibels = decibels
+    }
+
+    func values(in range: MediaRange) -> ArraySlice<Float> {
+        let first = max(0, Int(range.start.seconds / step.seconds))
+        let last = min(decibels.count, Int((range.end.seconds / step.seconds).rounded(.up)))
+        return first < last ? decibels[first..<last] : []
+    }
+}
+
+/// How much the picture changes during a short stretch, from 0 to 1.
+public struct MotionSample: Hashable, Codable, Sendable {
+    public let range: MediaRange
+    public let amount: Float
+
+    public init(range: MediaRange, amount: Float) {
+        self.range = range
+        self.amount = amount
+    }
+}
+
+/// What was measured in one clip.
+public struct ClipEvidence: Sendable {
+    public let asset: SourceAsset
+    public let selection: MediaRange
+    /// Nil when speech couldn't be transcribed. An empty list means nobody spoke.
+    public let words: [HeardWord]?
+    public let loudness: LoudnessTrack?
+    public let motion: [MotionSample]
+    /// When the creator tapped "Keep this" while filming.
+    public let marks: [MediaTime]
+
+    public init(asset: SourceAsset, selection: MediaRange? = nil, words: [HeardWord]?, loudness: LoudnessTrack? = nil,
+                motion: [MotionSample] = [], marks: [MediaTime] = []) {
+        self.asset = asset
+        self.selection = selection ?? MediaRange(start: .zero, end: asset.duration)
+        self.words = words
+        self.loudness = loudness
+        self.motion = motion
+        self.marks = marks
+    }
+}
+
+/// Starting points to calibrate against real recordings, not facts about speech.
+public struct CutTuning: Sendable {
+    /// Silence this long ends a phrase.
+    public var phraseGap = MediaTime.milliseconds(320)
+    /// Anything shorter stays with the words beside it.
+    public var shortestGap = MediaTime.milliseconds(120)
+    public var longPause = MediaTime.milliseconds(700)
+    /// Quiet stretches this long might be a product shot, so they need evidence before they are cut.
+    public var possibleAction = MediaTime.milliseconds(1500)
+    /// Without any picture evidence, a quiet stretch this long is kept.
+    public var keepWithoutEvidence = MediaTime.milliseconds(2500)
+    /// With no transcript, only silences this long are cut.
+    public var silenceWithoutWords = MediaTime.milliseconds(1200)
+    public var lead = MediaTime.milliseconds(80)
+    public var tail = MediaTime.milliseconds(140)
+    public var longestTail = MediaTime.milliseconds(320)
+    public var uncertainWord = 0.35
+    public init() {}
+}
+
+public struct FirstCut: Sendable {
+    public let material: SourceMaterial
+    public let state: EditState
+}
+
+public enum FirstCutBuilder {
+    public static func build(_ clips: [ClipEvidence], script: String? = nil, style: EditStyle = EditStyle(),
+                             brief: Brief? = nil, tuning: CutTuning = CutTuning()) throws -> FirstCut {
+        var parts: [Part] = []
+        var phrases: [Phrase] = []
+        for (index, clip) in clips.enumerated() {
+            parts += split(clip, index: index, tuning: tuning, phrases: &phrases)
+        }
+        let finder = TakeFinder(phrases: phrases, script: script)
+        return try assemble(clips, parts: parts, phrases: phrases, finder: finder, style: style, brief: brief, tuning: tuning)
+    }
+
+    /// The stretches where the picture decides between a dead pause and a product shot. Only these need watching.
+    public static func gapsWorthWatching(words: [HeardWord], selection: MediaRange,
+                                         tuning: CutTuning = CutTuning()) -> [MediaRange] {
+        var cursor = selection.start
+        var gaps: [MediaRange] = []
+        for word in tidy(words, in: selection) {
+            gaps.append(MediaRange(start: cursor, end: word.range.start))
+            cursor = word.range.end
+        }
+        gaps.append(MediaRange(start: cursor, end: selection.end))
+        return gaps.filter { $0.duration >= tuning.possibleAction }
+    }
+
+    // MARK: Splitting a clip
+
+    private struct Part {
+        let id: SegmentID
+        let clip: Int
+        let range: MediaRange
+        let kind: SourceSegment.Kind
+        var phrase: Int?
+        /// Silence before the first words or after the last ones.
+        var isEdge = false
+        var isWholeClip = false
+        var isMarked = false
+    }
+
+    private static func split(_ clip: ClipEvidence, index: Int, tuning: CutTuning, phrases: inout [Phrase]) -> [Part] {
+        var parts: [Part] = []
+        func add(_ range: MediaRange, _ kind: SourceSegment.Kind, phrase: Int? = nil, isEdge: Bool = false) {
+            guard range.isValid else { return }
+            let id = SegmentID("\(clip.asset.id)-s\(parts.count + 1)")
+            parts.append(Part(id: id, clip: index, range: range, kind: kind, phrase: phrase, isEdge: isEdge))
+        }
+
+        let words = tidy(clip.words ?? [], in: clip.selection)
+        if words.isEmpty {
+            if clip.words == nil, let loudness = clip.loudness {
+                for (range, isQuiet) in quietStretches(loudness, in: clip.selection, atLeast: tuning.silenceWithoutWords) {
+                    let isEdge = range.start == clip.selection.start || range.end == clip.selection.end
+                    add(range, isQuiet ? .silence : .speech, isEdge: isQuiet && isEdge)
+                }
+                if parts.contains(where: { $0.kind != .silence }) { return mark(parts, clip.marks) }
+                parts = []
+            }
+            add(clip.selection, .action)
+            for index in parts.indices { parts[index].isWholeClip = true }
+            return parts
+        }
+
+        let groups = phraseGroups(words, tuning: tuning)
+        let sound = SoundLevels(clip.loudness, words: words)
+        var cursor = clip.selection.start
+        for (position, group) in groups.enumerated() {
+            let (first, last) = (group[0].range.start, group[group.count - 1].range.end)
+            let previousWord = position == 0 ? clip.selection.start : groups[position - 1].last!.range.end
+            let nextWord = position + 1 < groups.count ? groups[position + 1][0].range.start : clip.selection.end
+
+            var start = max(cursor, sound.quietPoint(before: first, notBefore: max(cursor, previousWord), tuning: tuning))
+            if start - cursor < tuning.shortestGap { start = cursor }
+            let before = MediaRange(start: cursor, end: start)
+            add(before, kind(of: before, clip, sound, tuning), isEdge: position == 0)
+
+            // Leave at least half of a short gap for the first sound of the next word.
+            let room = last + (nextWord - last).half
+            let end = min(sound.quietPoint(after: last, notAfter: nextWord, tuning: tuning), room)
+            let phrase = Phrase(words: group, clip: index, segment: SegmentID("\(clip.asset.id)-s\(parts.count + 1)"),
+                                followsLongPause: position == 0 || first - previousWord >= tuning.longPause)
+            add(MediaRange(start: start, end: end), .speech, phrase: phrases.count)
+            phrases.append(phrase)
+            cursor = end
+        }
+        let rest = MediaRange(start: cursor, end: clip.selection.end)
+        if rest.duration < tuning.shortestGap, let last = parts.popLast() {
+            parts.append(Part(id: last.id, clip: index, range: MediaRange(start: last.range.start, end: clip.selection.end),
+                              kind: last.kind, phrase: last.phrase))
+        } else {
+            add(rest, kind(of: rest, clip, sound, tuning), isEdge: true)
+        }
+        return mark(parts, clip.marks)
+    }
+
+    /// Recognisers sometimes return words that overlap or have no length.
+    private static func tidy(_ words: [HeardWord], in selection: MediaRange) -> [HeardWord] {
+        var cursor = selection.start
+        return words.sorted { $0.range.start < $1.range.start }.compactMap { word in
+            let start = max(word.range.start, cursor)
+            let end = min(max(word.range.end, start + .milliseconds(20)), selection.end)
+            let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard end > start, !text.isEmpty, word.range.start >= selection.start else { return nil }
+            cursor = end
+            return HeardWord(text: text, range: MediaRange(start: start, end: end), confidence: word.confidence)
+        }
+    }
+
+    private static func phraseGroups(_ words: [HeardWord], tuning: CutTuning) -> [[HeardWord]] {
+        let shortened: Set<String> = ["mr.", "mrs.", "ms.", "dr.", "vs.", "st.", "no.", "e.g.", "i.e.", "etc."]
+        return words.reduce(into: []) { groups, word in
+            guard let last = groups.last?.last else { groups.append([word]); return }
+            let hasStop = last.text.last.map { ".!?".contains($0) } ?? false
+            let endsSentence = hasStop && last.text.count > 2 && !shortened.contains(last.text.lowercased())
+            if endsSentence || word.range.start - last.range.end >= tuning.phraseGap {
+                groups.append([word])
+            } else {
+                groups[groups.count - 1].append(word)
+            }
+        }
+    }
+
+    /// Cut a quiet stretch only when nothing suggests a product shot.
+    private static func kind(of gap: MediaRange, _ clip: ClipEvidence, _ sound: SoundLevels,
+                             _ tuning: CutTuning) -> SourceSegment.Kind {
+        guard gap.duration >= tuning.possibleAction else { return .silence }
+        if sound.activity(in: gap) >= 0.3 { return .action }
+        func average(_ samples: [MotionSample]) -> Float? {
+            samples.isEmpty ? nil : samples.reduce(0) { $0 + $1.amount } / Float(samples.count)
+        }
+        guard let movement = average(clip.motion.filter { $0.range.overlaps(gap) }) else {
+            return gap.duration >= tuning.keepWithoutEvidence ? .action : .silence
+        }
+        let words = clip.words ?? []
+        let talking = average(clip.motion.filter { sample in words.contains { $0.range.overlaps(sample.range) } }) ?? 0.02
+        return movement > max(0.012, talking * 1.25) ? .action : .silence
+    }
+
+    private static func mark(_ parts: [Part], _ marks: [MediaTime]) -> [Part] {
+        var parts = parts
+        for mark in marks {
+            // People tap just after the moment they want to keep.
+            let window = MediaRange(start: max(.zero, mark - .milliseconds(1500)), end: mark + .milliseconds(300))
+            let quiet = parts.indices.filter { parts[$0].phrase == nil && parts[$0].range.overlaps(window) }
+            let chosen = quiet.isEmpty ? parts.indices.filter { parts[$0].range.contains(mark) } : quiet
+            for index in chosen { parts[index].isMarked = true }
+        }
+        return parts
+    }
+
+    private static func quietStretches(_ loudness: LoudnessTrack, in selection: MediaRange,
+                                       atLeast shortest: MediaTime) -> [(MediaRange, Bool)] {
+        let levels = SoundLevels(loudness, words: [])
+        var result: [(MediaRange, Bool)] = []
+        var cursor = selection.start
+        var quietStart: MediaTime?
+        func close(_ quiet: MediaRange) {
+            // Dead air at either end is safer to lose than a pause between words.
+            let isEdge = quiet.start == selection.start || quiet.end == selection.end
+            guard quiet.duration >= (isEdge ? shortest.half : shortest) else { return }
+            // Keep a breath on each side, because loudness alone can miss a soft word.
+            let cut = MediaRange(start: quiet.start == selection.start ? quiet.start : quiet.start + .milliseconds(250),
+                                 end: quiet.end == selection.end ? quiet.end : quiet.end - .milliseconds(250))
+            if cut.start > cursor { result.append((MediaRange(start: cursor, end: cut.start), false)) }
+            result.append((cut, true))
+            cursor = cut.end
+        }
+        var time = selection.start
+        while time < selection.end {
+            let next = min(time + loudness.step, selection.end)
+            if levels.isQuiet(MediaRange(start: time, end: next)) {
+                quietStart = quietStart ?? time
+            } else if let start = quietStart {
+                close(MediaRange(start: start, end: time))
+                quietStart = nil
+            }
+            time = next
+        }
+        if let start = quietStart { close(MediaRange(start: start, end: selection.end)) }
+        if cursor < selection.end { result.append((MediaRange(start: cursor, end: selection.end), false)) }
+        return result
+    }
+
+    // MARK: Putting the cut together
+
+    private static func assemble(_ clips: [ClipEvidence], parts: [Part], phrases: [Phrase], finder: TakeFinder,
+                                 style: EditStyle, brief: Brief?, tuning: CutTuning) throws -> FirstCut {
+        var wordCount = [Int](repeating: 0, count: clips.count)
+        let segments = parts.map { part -> SourceSegment in
+            var words: [Word] = []
+            var title = part.kind == .silence ? "Pause" : part.kind == .action ? "Quiet moment" : "Sound"
+            if let phrase = part.phrase {
+                words = phrases[phrase].words.map { word in
+                    wordCount[part.clip] += 1
+                    return Word(id: WordID("\(clips[part.clip].asset.id)-w\(wordCount[part.clip])"), text: word.text,
+                                range: word.range, isUncertain: (word.confidence ?? 1) < tuning.uncertainWord)
+                }
+                title = words.prefix(6).map(\.text).joined(separator: " ") + (words.count > 6 ? "…" : "")
+            }
+            let owner = part.phrase.flatMap { finder.attached[$0] }.map { phrases[$0].segment }
+            return SourceSegment(id: part.id, assetID: clips[part.clip].asset.id, range: part.range,
+                                 kind: part.isMarked && part.kind == .silence ? .action : part.kind,
+                                 title: title, words: words, attachedTo: owner)
+        }
+
+        let opening = finder.groups.firstIndex { $0.isOpening }
+        let groups = finder.groups.enumerated().map { index, group in
+            TakeGroup(id: index == opening ? TakeGroup.opening : TakeGroupID("line-\(index + 1)"),
+                      title: index == opening ? "Opening line" : "Same line, \(group.takes.count) takes",
+                      takes: group.takes.map { phrases[$0].segment }, needsReview: group.needsReview)
+        }
+        let material = try SourceMaterial(assets: clips.map(\.asset), segments: segments, takeGroups: groups)
+
+        var chosen: [TakeGroupID: SegmentID] = [:]
+        for (group, found) in zip(groups, finder.groups) { chosen[group.id] = phrases[found.chosen].segment }
+        var order: [TimelineSlot] = []
+        var placed: Set<TimelineSlot> = []
+        for segment in segments {
+            let slot = material.takeGroup(containing: segment.id).map { TimelineSlot.takes($0.id) } ?? .segment(segment.id)
+            if placed.insert(slot).inserted { order.append(slot) }
+        }
+
+        var state = EditState(order: order, chosenTakes: chosen, brief: brief)
+        state.style = style
+        for part in parts {
+            if part.isMarked {
+                state.edits[part.id] = SegmentEdit(choice: .kept, author: .creator, isProtected: true)
+            } else if part.isWholeClip {
+                state.reviewed.append(ReviewItem(kind: .quietMoment(part.id)).id)
+            } else if part.isEdge, part.kind == .silence {
+                state.edits[part.id] = SegmentEdit(choice: .removed, author: .automatic, reason: .deadAir)
+            } else if let phrase = part.phrase, let reason = finder.verdicts[phrase].reason {
+                state.edits[part.id] = SegmentEdit(choice: .removed, author: .automatic, reason: reason)
+            }
+        }
+        state.reviewed.sort()
+        if state.timeline(in: material).clips.isEmpty {
+            // Never hand back an empty video. If nothing looked usable, leave the choice to the creator.
+            state.edits = state.edits.filter { $0.value.author == .creator }
+        }
+        try state.validate(in: material)
+        return FirstCut(material: material, state: state)
+    }
+}
+
+extension TakeFinder.Verdict {
+    var reason: CutReason? {
+        switch self {
+        case .keep: nil
+        case .falseStart: .falseStart
+        case .cue: .restart
+        case .filler: .filler
+        }
+    }
+}
+
+extension MediaTime {
+    var half: MediaTime { MediaTime(value: value, timescale: timescale * 2) }
+}
+
+/// Separates talking from the room. Loudness only ever protects more of a word. It never shortens one.
+private struct SoundLevels {
+    private let track: LoudnessTrack?
+    private let quiet: Float
+    private let isReliable: Bool
+
+    init(_ track: LoudnessTrack?, words: [HeardWord]) {
+        guard let track, !track.decibels.isEmpty else {
+            (self.track, quiet, isReliable) = (nil, 0, false)
+            return
+        }
+        let sorted = track.decibels.sorted()
+        let floor = sorted[sorted.count / 10]
+        let spoken = words.flatMap { track.values(in: $0.range) }.sorted()
+        let speech = spoken.isEmpty ? sorted[sorted.count * 9 / 10] : spoken[spoken.count / 2]
+        self.track = track
+        quiet = floor + max(6, (speech - floor) * 0.3)
+        // In a loud room the gap between voice and background is too small to mean anything.
+        isReliable = speech - floor >= 12
+    }
+
+    func isQuiet(_ range: MediaRange) -> Bool {
+        guard isReliable, let track else { return false }
+        return track.values(in: range).allSatisfy { $0 <= quiet }
+    }
+
+    /// The share of a stretch with clear sound in it.
+    func activity(in range: MediaRange) -> Double {
+        guard isReliable, let values = track?.values(in: range), !values.isEmpty else { return 0 }
+        return Double(values.filter { $0 > quiet }.count) / Double(values.count)
+    }
+
+    func quietPoint(after end: MediaTime, notAfter limit: MediaTime, tuning: CutTuning) -> MediaTime {
+        var point = end + tuning.tail
+        while isReliable, let track, point < end + tuning.longestTail,
+              !isQuiet(MediaRange(start: point, end: point + track.step)) { point += track.step }
+        return min(point, limit)
+    }
+
+    func quietPoint(before start: MediaTime, notBefore limit: MediaTime, tuning: CutTuning) -> MediaTime {
+        var point = start - tuning.lead
+        while isReliable, let track, point > start - tuning.lead - tuning.lead, point > limit,
+              !isQuiet(MediaRange(start: point - track.step, end: point)) { point = point - track.step }
+        return max(point, limit)
+    }
+}

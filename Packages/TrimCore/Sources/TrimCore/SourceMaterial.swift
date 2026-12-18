@@ -1,16 +1,25 @@
 import Foundation
 
 public struct SourceAsset: Hashable, Codable, Sendable {
+    public enum Origin: String, Codable, Sendable { case sample, imported, recorded, pickup }
+
     public let id: AssetID
+    /// The name of the untouched original in the app's own storage.
     public let fileName: String
     public let duration: MediaTime
     public let hasAudio: Bool
+    public let origin: Origin
+    /// Identifies the recording itself, so the same footage is never counted twice.
+    public let fingerprint: String
 
-    public init(id: AssetID, fileName: String, duration: MediaTime, hasAudio: Bool) {
+    public init(id: AssetID, fileName: String, duration: MediaTime, hasAudio: Bool, origin: Origin = .imported,
+                fingerprint: String? = nil) {
         self.id = id
         self.fileName = fileName
         self.duration = duration
         self.hasAudio = hasAudio
+        self.origin = origin
+        self.fingerprint = fingerprint ?? id.rawValue
     }
 }
 
@@ -58,14 +67,20 @@ public struct SourceSegment: Hashable, Codable, Sendable {
 
 /// Alternative recordings of the same moment. Every take stays available.
 public struct TakeGroup: Hashable, Codable, Sendable {
+    /// The group for the first line of the video, which the interface calls the hook.
+    public static let opening: TakeGroupID = "opening"
+
     public let id: TakeGroupID
     public let title: String
     public let takes: [SegmentID]
+    /// The takes say different things, so the creator should look at the choice.
+    public let needsReview: Bool
 
-    public init(id: TakeGroupID, title: String, takes: [SegmentID]) {
+    public init(id: TakeGroupID, title: String, takes: [SegmentID], needsReview: Bool = false) {
         self.id = id
         self.title = title
         self.takes = takes
+        self.needsReview = needsReview
     }
 }
 
@@ -74,17 +89,39 @@ public struct SourceMaterial: Hashable, Codable, Sendable {
     public let segments: [SourceSegment]
     public let takeGroups: [TakeGroup]
 
+    // Lookups run on every redraw of the editor, so they can't be linear searches.
+    private let segmentIndex: [SegmentID: Int]
+    private let groupIndex: [SegmentID: Int]
+
     public init(assets: [SourceAsset], segments: [SourceSegment], takeGroups: [TakeGroup] = []) throws {
         self.assets = assets
         self.segments = segments
         self.takeGroups = takeGroups
+        segmentIndex = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        groupIndex = Dictionary(takeGroups.enumerated().flatMap { index, group in group.takes.map { ($0, index) } },
+                                uniquingKeysWith: { first, _ in first })
         try validate()
     }
 
-    public func segment(_ id: SegmentID) -> SourceSegment? { segments.first { $0.id == id } }
+    private enum CodingKeys: String, CodingKey { case assets, segments, takeGroups }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(assets: box.decode([SourceAsset].self, forKey: .assets),
+                      segments: box.decode([SourceSegment].self, forKey: .segments),
+                      takeGroups: box.decode([TakeGroup].self, forKey: .takeGroups))
+    }
+
+    public func segment(_ id: SegmentID) -> SourceSegment? { segmentIndex[id].map { segments[$0] } }
     public func takeGroup(_ id: TakeGroupID) -> TakeGroup? { takeGroups.first { $0.id == id } }
-    public func takeGroup(containing id: SegmentID) -> TakeGroup? { takeGroups.first { $0.takes.contains(id) } }
+    public func takeGroup(containing id: SegmentID) -> TakeGroup? { groupIndex[id].map { takeGroups[$0] } }
     public func asset(_ id: AssetID) -> SourceAsset? { assets.first { $0.id == id } }
+    public var opening: TakeGroup? { takeGroup(TakeGroup.opening) }
+
+    /// Footage is only ever added. Existing versions and saved files keep pointing at what they used.
+    func adding(_ asset: SourceAsset, segments new: [SourceSegment]) throws -> SourceMaterial {
+        try SourceMaterial(assets: assets + [asset], segments: segments + new, takeGroups: takeGroups)
+    }
 
     public func validate() throws {
         func fail(_ reason: String) -> EditError { .invalidMaterial(reason) }

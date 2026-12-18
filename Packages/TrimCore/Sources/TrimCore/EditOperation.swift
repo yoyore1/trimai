@@ -6,13 +6,23 @@ public enum EditOperation: Hashable, Sendable {
     case restoreRange(SegmentID)
     case removeRange(SegmentID)
     case trimRange(SegmentID, to: MediaRange)
+    /// Cuts a part out of the middle of a moment, such as a few words.
+    case cutRange(SegmentID, MediaRange)
+    /// Nil moves it to the start.
+    case move(SegmentID, after: SegmentID?)
+    case zoom(SegmentID, Zoom?)
+    case setPace(Pace)
+    case setShape(OutputShape)
     case setCaptions(Bool)
+    case setCaptionStyle(CaptionStyle)
+    case setCaptionPlacement(CaptionPlacement)
 
     // The creator does these directly. A proposal can't ask for them.
     case unlock(SegmentID)
     case correctCaption(WordID, String?)
     case setBrief(Brief?)
     case confirm(RequirementID)
+    case markReviewed(String)
 }
 
 public enum EditOrigin: Sendable {
@@ -50,6 +60,7 @@ extension EditState {
             if edits[take]?.choice == .removed {
                 edits[take]?.choice = nil
                 edits[take]?.author = nil
+                edits[take]?.reason = nil
             }
             if !order.contains(.takes(groupID)) { insert(.takes(groupID), material: material) }
 
@@ -64,8 +75,12 @@ extension EditState {
             var edit = edits[id] ?? SegmentEdit()
             edit.choice = .kept
             edit.author = author
+            edit.reason = nil
             edit.isProtected = edit.isProtected || origin != .automatic
-            if case .restoreRange = operation { edit.trim = nil }
+            if case .restoreRange = operation {
+                edit.trim = nil
+                edit.holes = []
+            }
             edits[id] = edit
 
         case .removeRange(let id):
@@ -73,11 +88,11 @@ extension EditState {
             var edit = edits[id] ?? SegmentEdit()
             edit.choice = .removed
             edit.author = author
+            edit.reason = nil
             edits[id] = edit
 
         case .trimRange(let id, let range):
-            try checkCanCut(id, origin: origin, material: material)
-            let target = try segment(id, in: material)
+            let target = try checkCanCut(id, origin: origin, material: material)
             guard range.isValid, target.range.contains(range) else { throw EditError.invalidRange(id) }
             if origin != .creator,
                let word = target.words.first(where: { $0.range.overlaps(range) && !range.contains($0.range) }) {
@@ -85,8 +100,44 @@ extension EditState {
             }
             edits[id, default: SegmentEdit()].trim = range == target.range ? nil : range
 
-        case .setCaptions(let isOn):
-            captions.isOn = isOn
+        case .cutRange(let id, let range):
+            let target = try checkCanCut(id, origin: origin, material: material)
+            guard range.isValid, target.range.contains(range) else { throw EditError.invalidRange(id) }
+            if let word = target.words.first(where: { $0.range.overlaps(range) && !range.contains($0.range) }) {
+                throw EditError.cutsThroughWord(word.id)
+            }
+            var edit = edits[id] ?? SegmentEdit()
+            guard !(edit.trim ?? target.range).removing(edit.holes + [range]).isEmpty else {
+                throw EditError.invalidRange(id)
+            }
+            edit.holes = Self.merged(edit.holes + [range])
+            edits[id] = edit
+
+        case .move(let id, let target):
+            guard origin != .automatic else { throw EditError.manualOnly("move") }
+            let moving = try slot(for: id, in: material)
+            guard let from = order.firstIndex(of: moving) else { throw EditError.notInCut(id) }
+            var next = order
+            next.remove(at: from)
+            if let target {
+                let anchor = try slot(for: target, in: material)
+                guard anchor != moving, let index = next.firstIndex(of: anchor) else { throw EditError.notInCut(target) }
+                next.insert(moving, at: index + 1)
+            } else {
+                next.insert(moving, at: 0)
+            }
+            order = next
+
+        case .zoom(let id, let zoom):
+            _ = try segment(id, in: material)
+            if let zoom, !zoom.isValid { throw EditError.outOfBounds("zoom") }
+            edits[id, default: SegmentEdit()].zoom = zoom?.percent == 100 ? nil : zoom
+
+        case .setPace(let new): pace = new
+        case .setShape(let new): shape = new
+        case .setCaptions(let isOn): captions.isOn = isOn
+        case .setCaptionStyle(let style): captions.style = style
+        case .setCaptionPlacement(let placement): captions.placement = placement
 
         case .unlock(let id):
             guard origin == .creator else { throw EditError.manualOnly("unlock") }
@@ -112,6 +163,10 @@ extension EditState {
             }
             guard case .checkManually = result.status else { throw EditError.notManuallyCheckable(id) }
             confirmations[id] = BriefChecker.cutFingerprint(self, material: material)
+
+        case .markReviewed(let item):
+            guard origin == .creator else { throw EditError.manualOnly("markReviewed") }
+            reviewed = Array(Set(reviewed + [item])).sorted()
         }
     }
 
@@ -120,27 +175,41 @@ extension EditState {
         return found
     }
 
+    private func slot(for id: SegmentID, in material: SourceMaterial) throws -> TimelineSlot {
+        _ = try segment(id, in: material)
+        return material.takeGroup(containing: id).map { .takes($0.id) } ?? .segment(id)
+    }
+
+    private static func merged(_ ranges: [MediaRange]) -> [MediaRange] {
+        ranges.sorted { $0.start < $1.start }.reduce(into: []) { result, next in
+            if let last = result.last, next.start <= last.end {
+                result[result.count - 1] = MediaRange(start: last.start, end: max(last.end, next.end))
+            } else {
+                result.append(next)
+            }
+        }
+    }
+
     /// Automatic cleanup can repeat the creator's decision but never reverse it.
     private func checkCreatorAllows(_ choice: SegmentEdit.Choice, for id: SegmentID, origin: EditOrigin) throws {
         guard origin == .automatic, let edit = edits[id], edit.author == .creator, let made = edit.choice else { return }
         guard made == choice else { throw EditError.creatorDecided(id) }
     }
 
-    private func checkCanCut(_ id: SegmentID, origin: EditOrigin, material: SourceMaterial) throws {
-        _ = try segment(id, in: material)
+    @discardableResult
+    private func checkCanCut(_ id: SegmentID, origin: EditOrigin, material: SourceMaterial) throws -> SourceSegment {
+        let target = try segment(id, in: material)
         guard !isProtected(id) else { throw EditError.protected(id) }
         try checkCreatorAllows(.removed, for: id, origin: origin)
-        guard timeline(in: material).clip(for: id) != nil else { throw EditError.notInCut(id) }
+        // An ordinary pause can be cut even when the pace has already squeezed it out.
+        let isOrdinaryPause = followsPace(target) && order.contains(.segment(id))
+        guard isOrdinaryPause || timeline(in: material).clip(for: id) != nil else { throw EditError.notInCut(id) }
+        return target
     }
 
     /// Puts a recovered moment back after the closest earlier moment from the same footage.
     private mutating func insert(_ slot: TimelineSlot, material: SourceMaterial) {
-        func source(_ slot: TimelineSlot) -> SourceSegment? {
-            switch slot {
-            case .segment(let id): material.segment(id)
-            case .takes(let id): chosenTakes[id].flatMap { material.segment($0) }
-            }
-        }
+        func source(_ slot: TimelineSlot) -> SourceSegment? { segmentID(in: slot).flatMap { material.segment($0) } }
         guard let target = source(slot) else { return }
         var position = 0
         var closest: MediaTime?

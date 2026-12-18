@@ -1,0 +1,64 @@
+import Foundation
+
+/// A decision worth the creator's time. An edit with nothing uncertain has none.
+public struct ReviewItem: Hashable, Sendable, Identifiable {
+    public enum Kind: Hashable, Sendable {
+        /// Nobody is talking, but the app kept it because it may be the product shot.
+        case quietMoment(SegmentID)
+        /// The takes say different things.
+        case takes(TakeGroupID)
+        /// A line that was only said alongside a take that isn't in the cut.
+        case droppedLine(SegmentID)
+        case clippedWord(SegmentID, WordID)
+        case requirement(RequirementID)
+    }
+
+    public let kind: Kind
+
+    public var id: String {
+        switch kind {
+        case .quietMoment(let id): "quiet:\(id)"
+        case .takes(let id): "takes:\(id)"
+        case .droppedLine(let id): "dropped:\(id)"
+        case .clippedWord(_, let id): "word:\(id)"
+        case .requirement(let id): "brief:\(id)"
+        }
+    }
+}
+
+extension EditState {
+    public func reviewItems(in material: SourceMaterial) -> [ReviewItem] {
+        let timeline = timeline(in: material)
+        var items = timeline.clippedWords(in: material).compactMap { word -> ReviewItem? in
+            let owner = material.segments.first { $0.words.contains { $0.id == word.id } }
+            return owner.map { ReviewItem(kind: .clippedWord($0.id, word.id)) }
+        }
+        items += BriefChecker.results(for: self, material: material).filter(\.needsAttention)
+            .map { ReviewItem(kind: .requirement($0.requirement.id)) }
+        for segment in material.segments {
+            let edit = edits[segment.id]
+            guard edit?.author != .creator, edit?.isProtected != true else { continue }
+            if segment.kind == .action, timeline.clip(for: segment.id) != nil {
+                items.append(ReviewItem(kind: .quietMoment(segment.id)))
+            }
+            if let owner = segment.attachedTo, !segment.words.isEmpty, !chosenTakes.values.contains(owner) {
+                items.append(ReviewItem(kind: .droppedLine(segment.id)))
+            }
+        }
+        items += material.takeGroups.filter { $0.needsReview && $0.takes.count > 1 }.map { ReviewItem(kind: .takes($0.id)) }
+        return items
+    }
+}
+
+extension ProjectDocument {
+    /// Everything uncertain in this cut, including what the creator has already looked at.
+    public var reviewItems: [ReviewItem] { state.reviewItems(in: material) }
+
+    /// A brief item stays open until it is fixed or confirmed. Looking at it isn't enough.
+    public var openReviewItems: [ReviewItem] {
+        reviewItems.filter { item in
+            if case .requirement = item.kind { return true }
+            return !state.reviewed.contains(item.id)
+        }
+    }
+}

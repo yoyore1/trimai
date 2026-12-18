@@ -68,14 +68,15 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
     public var title: String
     /// Hand-written sample data. The interface must label it.
     public let isSample: Bool
-    public let material: SourceMaterial
+    public let createdAt: Date
+    public private(set) var material: SourceMaterial
     public private(set) var versions: [Version]
     public private(set) var currentVersionID: VersionID
     public private(set) var exports: [ExportRecord]
 
     /// A new project takes only what it is given. Nothing carries over from another client's work.
     public init(id: ProjectID = .unique(), title: String, material: SourceMaterial, firstCut: EditState,
-                isSample: Bool = false) throws {
+                isSample: Bool = false, createdAt: Date = Date()) throws {
         try material.validate()
         try firstCut.validate(in: material)
         guard !firstCut.timeline(in: material).clips.isEmpty else { throw EditError.wouldRemoveEverything }
@@ -83,6 +84,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         self.id = id
         self.title = title
         self.isSample = isSample
+        self.createdAt = createdAt
         self.material = material
         let version = Version(number: 1, parent: nil, state: firstCut, summary: "First cut")
         versions = [version]
@@ -124,8 +126,8 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         let next = try state.applying(proposal.operations, origin: .proposal, material: material)
         let after = next.timeline(in: material)
         for id in proposal.preserve {
-            guard let before = timeline.clip(for: id) else { continue }
-            guard after.clip(for: id)?.source == before.source else { throw EditError.breaksPreserve(id) }
+            let before = timeline.clips(for: id).map(\.source)
+            guard before.isEmpty || after.clips(for: id).map(\.source) == before else { throw EditError.breaksPreserve(id) }
         }
         return ProposalPreview(proposal: proposal, state: next, before: timeline.duration, after: after.duration,
                                results: BriefChecker.results(for: next, material: material))
@@ -133,6 +135,26 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
 
     public mutating func accept(_ proposal: Proposal, summary: String) throws {
         try commit(preview(proposal).state, summary: summary)
+    }
+
+    /// Adds a newly filmed line and puts it in this version, protected. Other versions don't change.
+    public mutating func addPickup(_ asset: SourceAsset, segments: [SourceSegment], after anchor: SegmentID?) throws {
+        guard !isCurrentRevisionSaved else { throw EditError.versionIsSaved(currentVersionID) }
+        let grown = try material.adding(asset, segments: segments)
+        var next = state
+        var position = next.order.count
+        if let anchor {
+            let slot = material.takeGroup(containing: anchor).map { TimelineSlot.takes($0.id) } ?? .segment(anchor)
+            guard let index = next.order.firstIndex(of: slot) else { throw EditError.notInCut(anchor) }
+            position = index + 1
+        }
+        next.order.insert(contentsOf: segments.map { .segment($0.id) }, at: position)
+        for segment in segments where segment.kind != .silence {
+            next.edits[segment.id] = SegmentEdit(choice: .kept, author: .creator, isProtected: true)
+        }
+        try next.validate(in: grown)
+        material = grown
+        try commit(next, summary: "Added a pickup")
     }
 
     public mutating func undo() throws {
@@ -177,15 +199,26 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
     }
 
     /// For example "Sweet-Coffee-V2-Hook2-Clean.mp4".
-    public var exportFileName: String {
-        let safeTitle = title.split { !($0.isLetter || $0.isNumber) }.joined(separator: "-")
-        var parts = [safeTitle.isEmpty ? "Video" : safeTitle, "V\(version.number)"]
-        if let group = material.takeGroups.first, let take = state.chosenTakes[group.id],
-           let hook = group.takes.firstIndex(of: take) {
-            parts.append("Hook\(hook + 1)")
-        }
+    public var exportFileName: String { exportFileName(handle: nil) }
+
+    public func exportFileName(handle: String?) -> String {
+        func safe(_ text: String) -> String { text.split { !($0.isLetter || $0.isNumber) }.joined(separator: "-") }
+        var parts = [safe(handle ?? ""), safe(title).isEmpty ? "Video" : safe(title), "V\(version.number)"]
+        if let hook { parts.append("Hook\(hook.number)") }
         parts.append(state.captions.isOn ? "Captions" : "Clean")
-        return parts.joined(separator: "-") + ".mp4"
+        return parts.filter { !$0.isEmpty }.joined(separator: "-") + ".mp4"
+    }
+
+    /// Which opening is in the cut, counting from one. Nil when only one was filmed.
+    public var hook: (number: Int, count: Int)? {
+        guard let group = material.opening, group.takes.count > 1, let take = state.chosenTakes[group.id],
+              let index = group.takes.firstIndex(of: take) else { return nil }
+        return (index + 1, group.takes.count)
+    }
+
+    /// The same footage and current edit as a separate project. Saved files and history stay with the original.
+    public func duplicated(title: String, date: Date = Date()) throws -> ProjectDocument {
+        try ProjectDocument(title: title, material: material, firstCut: state, isSample: isSample, createdAt: date)
     }
 
     /// Call only after the file has been rendered and checked. `revision` is the one that was rendered, which

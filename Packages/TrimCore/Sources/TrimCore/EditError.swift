@@ -11,6 +11,7 @@ public enum EditError: Error, Equatable, Sendable {
     case unknownVersion(VersionID)
     case invalidRange(SegmentID)
     case notInCut(SegmentID)
+    case outOfBounds(String)
     /// The interface asks the creator to unlock the moment first.
     case protected(SegmentID)
     /// An automatic edit tried to reverse something the creator decided.

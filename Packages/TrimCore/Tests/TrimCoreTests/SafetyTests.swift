@@ -127,8 +127,8 @@ private func refuses(_ error: EditError, _ project: ProjectDocument, _ edit: (in
     }
 
     @Test func laterFeaturesSayUnsupported() {
-        #expect(throws: EditError.unsupportedOperation("changePace")) {
-            try proposal(#"{"baseRevision":"v1-r1","operations":[{"type":"changePace","speed":2}]}"#)
+        #expect(throws: EditError.unsupportedOperation("changeSpeed")) {
+            try proposal(#"{"baseRevision":"v1-r1","operations":[{"type":"changeSpeed","speed":2}]}"#)
         }
     }
 }

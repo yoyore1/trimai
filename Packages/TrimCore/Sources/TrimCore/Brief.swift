@@ -6,8 +6,12 @@ public struct Requirement: Hashable, Codable, Sendable {
         case neverSpoken(String)
         /// Strictly shorter than this.
         case shorterThan(MediaTime)
+        case noLongerThan(MediaTime)
+        case atLeast(MediaTime)
         case onScreen(String)
         case visual(String)
+        /// Something the app can't check for itself.
+        case other(String)
     }
 
     public let id: RequirementID
@@ -23,7 +27,13 @@ public struct Requirement: Hashable, Codable, Sendable {
 
 public struct Brief: Hashable, Codable, Sendable {
     public var requirements: [Requirement]
-    public init(requirements: [Requirement]) { self.requirements = requirements }
+    /// What the creator pasted, kept so the list can be compared with it.
+    public var sourceText: String?
+
+    public init(requirements: [Requirement], sourceText: String? = nil) {
+        self.requirements = requirements
+        self.sourceText = sourceText
+    }
 }
 
 public struct SpokenEvidence: Hashable, Sendable {
@@ -61,7 +71,7 @@ public enum BriefChecker {
         let timeline = state.timeline(in: material)
         let cut = cutFingerprint(state, material: material)
         return brief.requirements.map { requirement in
-            var status = check(requirement.rule, timeline: timeline, material: material)
+            var status = check(requirement.rule, timeline: timeline, material: material, captions: state.captions)
             if case .checkManually = status, state.confirmations[requirement.id] == cut { status = .confirmedByCreator }
             return RequirementResult(requirement: requirement, status: status)
         }
@@ -87,13 +97,25 @@ public enum BriefChecker {
         let isNegated: Bool
     }
 
-    private static func check(_ rule: Requirement.Rule, timeline: Timeline, material: SourceMaterial) -> RequirementStatus {
+    private static func check(_ rule: Requirement.Rule, timeline: Timeline, material: SourceMaterial,
+                              captions: CaptionSettings) -> RequirementStatus {
         let phrase: String
         let mustBeSaid: Bool
         switch rule {
         case .shorterThan(let limit): return timeline.duration < limit ? .found(nil) : .missing(recovery: nil)
-        case .onScreen: return .checkManually("Look for this text on screen")
+        case .noLongerThan(let limit): return timeline.duration <= limit ? .found(nil) : .missing(recovery: nil)
+        case .atLeast(let limit): return timeline.duration >= limit ? .found(nil) : .missing(recovery: nil)
+        case .onScreen(let text):
+            // Captions are the only on-screen text the app can be sure of. A clean video has none.
+            let shown = captions.isOn ? timeline.keptWords(in: material).map { kept in
+                Heard(word: Word(id: kept.word.id, text: captions.corrections[kept.word.id] ?? kept.word.text,
+                                 range: kept.word.range), segmentID: kept.segmentID)
+            } : []
+            let target = SpokenText.tokens(text)
+            if !target.isEmpty, let match = find(target, in: shown).first { return .found(match.evidence) }
+            return .checkManually("Look for this text on screen")
         case .visual: return .checkManually("Watch for this in the video")
+        case .other: return .checkManually("Check this one yourself")
         case .spoken(let text): (phrase, mustBeSaid) = (text, true)
         case .neverSpoken(let text): (phrase, mustBeSaid) = (text, false)
         }
