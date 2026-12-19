@@ -25,6 +25,7 @@ public struct Zoom: Hashable, Codable, Sendable {
 public enum Pace: String, Codable, Sendable, CaseIterable {
     case relaxed, natural, tight
 
+    /// What stays of a pause nobody measured, on top of the quiet that belongs to the lines beside it.
     public var pause: MediaTime {
         switch self {
         case .relaxed: .milliseconds(400)
@@ -32,6 +33,18 @@ public enum Pace: String, Codable, Sendable, CaseIterable {
         case .tight: .zero
         }
     }
+
+    /// All the quiet heard between two lines, from the last sound to the next. Starting points to tune by ear.
+    public func quiet(afterSentence: Bool) -> MediaTime {
+        switch self {
+        case .relaxed: .milliseconds(afterSentence ? 500 : 300)
+        case .natural: .milliseconds(afterSentence ? 350 : 220)
+        case .tight: .milliseconds(afterSentence ? 220 : 140)
+        }
+    }
+
+    /// A jump in the picture is worth more than this much quiet. A pause that would lose less stays whole.
+    static let leastWorthCutting = MediaTime.milliseconds(100)
 }
 
 public enum OutputShape: String, Codable, Sendable, CaseIterable { case vertical, original }
@@ -146,16 +159,17 @@ public struct EditState: Hashable, Codable, Sendable {
     public func timeline(in material: SourceMaterial) -> Timeline {
         var clips: [TimelineClip] = []
         var cursor = MediaTime.zero
-        for slot in order {
-            guard let id = segmentID(in: slot), let segment = material.segment(id),
-                  includes(segment, in: material) else { continue }
-            let edit = edits[id]
+        let played = order.compactMap { segmentID(in: $0).flatMap(material.segment) }.filter { includes($0, in: material) }
+        for (index, segment) in played.enumerated() {
+            let (id, edit) = (segment.id, edits[segment.id])
             var range = edit?.trim ?? segment.range
             if followsPace(segment) {
                 // A pause belongs to the words it came after. If those are gone, so is the pause.
-                guard let last = clips.last, last.assetID == segment.assetID, last.source.end == range.start,
-                      pace.pause > .zero else { continue }
-                range = MediaRange(start: range.start, end: min(range.end, range.start + pace.pause))
+                guard let last = clips.last, last.assetID == segment.assetID, last.source.end == range.start else { continue }
+                let next = played[(index + 1)...].first { !followsPace($0) }
+                let length = kept(of: segment, after: last, before: next, in: material)
+                guard length > .zero else { continue }
+                range = MediaRange(start: range.start, end: min(range.end, range.start + length))
             }
             for piece in range.removing(edit?.holes ?? []) {
                 clips.append(TimelineClip(segmentID: id, assetID: segment.assetID, source: piece, start: cursor))
@@ -163,6 +177,22 @@ public struct EditState: Hashable, Codable, Sendable {
             }
         }
         return Timeline(clips: clips)
+    }
+
+    /// How much of a pause stays, so that all the quiet between the two lines comes to what the pace asks for.
+    private func kept(of pause: SourceSegment, after last: TimelineClip, before next: SourceSegment?, in material: SourceMaterial) -> MediaTime {
+        guard let quiet = pause.quiet else { return pace.pause }
+        let before = max(.zero, pause.range.start - quiet.start)
+        var (after, isWhole) = (MediaTime.zero, false)
+        if let next {
+            let start = (edits[next.id]?.trim ?? next.range).removing(edits[next.id]?.holes ?? []).first?.start ?? next.range.start
+            // The line that follows may not be the one this pause led to. It brings its own moment of quiet, and any breath.
+            if let own = material.pause(before: start, of: next.id), let quiet = own.quiet { after = max(.zero, quiet.end - start) }
+            isWhole = next.assetID == pause.assetID && start == pause.range.end
+        }
+        let endsSentence = material.segment(last.segmentID)?.words.last.map { SpokenText.endsSentence($0.text) } ?? true
+        let length = max(.zero, pace.quiet(afterSentence: endsSentence) - before - after)
+        return isWhole && pause.range.duration - length < Pace.leastWorthCutting ? pause.range.duration : length
     }
 
     func segmentID(in slot: TimelineSlot) -> SegmentID? {

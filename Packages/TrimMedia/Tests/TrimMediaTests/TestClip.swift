@@ -15,9 +15,9 @@ enum TestClip {
         return url
     }
 
-    /// `tones` are the stretches with sound. Nil makes a clip with no sound track at all.
+    /// `tones` are the stretches with sound. Nil makes a clip with no sound track at all. `room` is a steady hiss behind them.
     static func make(seconds: Double, size: CGSize = CGSize(width: 360, height: 640), tones: [ClosedRange<Double>]? = [],
-                     isRotated: Bool = false, movement: ClosedRange<Double>? = nil) async throws -> URL {
+                     isRotated: Bool = false, movement: ClosedRange<Double>? = nil, room: Double = 0) async throws -> URL {
         let url = folder.appendingPathComponent("clip.mov")
         let writer = try AVAssetWriter(url: url, fileType: .mov)
         let stored = isRotated ? CGSize(width: size.height, height: size.width) : size
@@ -42,19 +42,20 @@ enum TestClip {
         }
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         writer.startSession(atSourceTime: .zero)
+        let pool = pixels.pixelBufferPool
 
         // Picture and sound are fed separately, because the writer holds one back until the other catches up.
         let frames = Int((seconds * Double(fps)).rounded())
         async let picture: Void = feed(video, count: frames) { index in
             let isMoving = movement?.contains(Double(index) / Double(fps)) ?? false
             guard writer.status == .writing,
-                  let buffer = frame(index, stored, upright: size, isRotated: isRotated, isMoving: isMoving, pool: pixels.pixelBufferPool) else { return false }
+                  let buffer = frame(index, stored, upright: size, isRotated: isRotated, isMoving: isMoving, pool: pool) else { return false }
             return pixels.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps)))
         }
         if let audio, let tones {
             let (batch, total) = (4_410, Int(seconds * 44_100))
             await feed(audio, count: (total + batch - 1) / batch) { index in
-                guard writer.status == .writing, let sound = sound(index * batch..<min((index + 1) * batch, total), tones: tones) else { return false }
+                guard writer.status == .writing, let sound = sound(index * batch..<min((index + 1) * batch, total), tones: tones, room: room) else { return false }
                 return audio.append(sound)
             }
         }
@@ -111,10 +112,15 @@ enum TestClip {
         return buffer
     }
 
-    private static func sound(_ range: Range<Int>, tones: [ClosedRange<Double>]) -> CMSampleBuffer? {
+    private static func sound(_ range: Range<Int>, tones: [ClosedRange<Double>], room: Double) -> CMSampleBuffer? {
         let samples = range.map { index -> Int16 in
             let time = Double(index) / 44_100
-            return tones.contains { $0.contains(time) } ? Int16(sin(time * 2 * .pi * 880) * 12_000) : 0
+            // The same hiss every time, so a test can't pass by luck.
+            var noise = UInt64(index + 1) &* 0x9E37_79B9_7F4A_7C15
+            noise = (noise ^ (noise >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            noise = (noise ^ (noise >> 27)) &* 0x94D0_49BB_1331_11EB
+            let hiss = Double(noise >> 48) / 32_768 - 1
+            return Int16(hiss * room + (tones.contains { $0.contains(time) } ? sin(time * 2 * .pi * 880) * 12_000 : 0))
         }
         var description = AudioStreamBasicDescription(
             mSampleRate: 44_100, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,

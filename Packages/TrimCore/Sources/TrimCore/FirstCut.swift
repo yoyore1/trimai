@@ -79,6 +79,11 @@ public struct CutTuning: Sendable {
     public var lead = MediaTime.milliseconds(80)
     public var tail = MediaTime.milliseconds(140)
     public var longestTail = MediaTime.milliseconds(320)
+    /// The quiet a line keeps on each side when the sound shows where it really starts and ends.
+    public var clearLead = MediaTime.milliseconds(60)
+    public var clearTail = MediaTime.milliseconds(80)
+    /// How far before a line its breath is looked for.
+    public var longestBreath = MediaTime.milliseconds(330)
     /// The quiet left before a video's first line. Zero treats the start like any other gap.
     public var openingLead = MediaTime.milliseconds(333)
     public var uncertainWord = 0.35
@@ -143,10 +148,12 @@ public enum FirstCutBuilder {
         var isMarked = false
         /// No words, but something can be heard.
         var hasSound = false
+        /// From the last sound before a gap to the next one after it.
+        var quiet: MediaRange?
 
         func with(_ range: MediaRange, kind: SourceSegment.Kind? = nil) -> Part {
             Part(id: id, clip: clip, range: range, kind: kind ?? self.kind, phrase: phrase, isEdge: isEdge, isWholeClip: isWholeClip,
-                 isMarked: isMarked, hasSound: hasSound)
+                 isMarked: isMarked, hasSound: hasSound, quiet: quiet)
         }
     }
 
@@ -210,26 +217,31 @@ public enum FirstCutBuilder {
 
         let groups = phraseGroups(words, tuning: tuning)
         let sound = SoundLevels(clip.loudness, words: words)
-        var cursor = clip.selection.start
+        var (cursor, lastSound) = (clip.selection.start, clip.selection.start)
         for (position, group) in groups.enumerated() {
             let (first, last) = (group[0].range.start, group[group.count - 1].range.end)
             let previousWord = position == 0 ? clip.selection.start : groups[position - 1].last!.range.end
             let nextWord = position + 1 < groups.count ? groups[position + 1][0].range.start : clip.selection.end
 
-            var start = max(cursor, sound.quietPoint(before: first, notBefore: max(cursor, previousWord), tuning: tuning))
+            let starting = sound.start(of: group[0].range, notBefore: max(cursor, previousWord), tuning: tuning)
+            var start = max(cursor, starting.edge)
             if start - cursor < tuning.shortestGap { start = cursor }
             let before = MediaRange(start: cursor, end: start)
             add(before, kind(of: before, clip, sound, tuning), isEdge: position == 0)
-            if before.isValid { parts[parts.count - 1].hasSound = before.duration >= tuning.possibleAction && sound.activity(in: before) >= 0.3 }
+            if before.isValid {
+                parts[parts.count - 1].hasSound = before.duration >= tuning.possibleAction && sound.activity(in: before) >= 0.3
+                if position > 0 { parts[parts.count - 1].quiet = MediaRange(start: min(lastSound, cursor), end: max(starting.sound, start)) }
+            }
 
             // Leave at least half of a short gap for the first sound of the next word.
             let room = last + (nextWord - last).half
-            let end = min(sound.quietPoint(after: last, notAfter: nextWord, tuning: tuning), room)
+            let ending = sound.end(of: group[group.count - 1].range, notAfter: nextWord, tuning: tuning)
+            let end = min(ending.edge, room)
             let phrase = Phrase(words: group, clip: index, segment: SegmentID("\(clip.asset.id)-s\(parts.count + 1)"),
                                 followsLongPause: position == 0 || first - previousWord >= tuning.longPause)
             add(MediaRange(start: start, end: end), .speech, phrase: phrases.count)
             phrases.append(phrase)
-            cursor = end
+            (cursor, lastSound) = (end, ending.sound)
         }
         let rest = MediaRange(start: cursor, end: clip.selection.end)
         if rest.duration < tuning.shortestGap, let last = parts.popLast() {
@@ -368,7 +380,7 @@ public enum FirstCutBuilder {
             let owner = part.phrase.flatMap { finder.attached[$0] }.map { phrases[$0].segment }
             return SourceSegment(id: part.id, assetID: clips[part.clip].asset.id, range: part.range,
                                  kind: part.isMarked && part.kind == .silence ? .action : part.kind,
-                                 title: title, words: words, attachedTo: owner)
+                                 title: title, words: words, attachedTo: owner, quiet: part.quiet)
         }
 
         let opening = finder.groups.firstIndex { $0.isOpening }
@@ -445,11 +457,13 @@ extension MediaTime {
 private struct SoundLevels {
     private let track: LoudnessTrack?
     private let quiet: Float
+    /// Above this, something soft is heard: a fading word or a breath.
+    private let soft: Float
     private let isReliable: Bool
 
     init(_ track: LoudnessTrack?, words: [HeardWord]) {
         guard let track, !track.decibels.isEmpty else {
-            (self.track, quiet, isReliable) = (nil, 0, false)
+            (self.track, quiet, soft, isReliable) = (nil, 0, 0, false)
             return
         }
         let sorted = track.decibels.sorted()
@@ -458,6 +472,8 @@ private struct SoundLevels {
         let speech = spoken.isEmpty ? sorted[sorted.count * 9 / 10] : Self.voice(in: spoken, floor: floor)
         self.track = track
         quiet = floor + max(6, (speech - floor) * 0.3)
+        let limit = quiet, room = sorted.prefix { $0 <= limit }
+        soft = min(quiet, room[room.count / 2] + 4)
         // In a loud room the gap between voice and background is too small to mean anything.
         isReliable = speech - floor >= 12
     }
@@ -512,17 +528,66 @@ private struct SoundLevels {
         return Double(values.filter { $0 > quiet }.count) / Double(values.count)
     }
 
-    func quietPoint(after end: MediaTime, notAfter limit: MediaTime, tuning: CutTuning) -> MediaTime {
-        var point = end + tuning.tail
-        while isReliable, let track, point < end + tuning.longestTail,
-              !isQuiet(MediaRange(start: point, end: point + track.step)) { point += track.step }
-        return min(point, limit)
+    /// Where a line stops being heard, and where to cut after it. A voice fades, so some quiet always stays.
+    func end(of word: MediaRange, notAfter limit: MediaTime, tuning: CutTuning) -> (sound: MediaTime, edge: MediaTime) {
+        let spare = word.end + tuning.tail
+        guard isReliable, let track else { return (word.end, min(spare, limit)) }
+        let (first, last) = (steps(to: word.start), steps(to: min(limit, word.end + tuning.longestTail)))
+        var sound: Int?
+        for index in first..<max(first, last) where track.decibels[index] > quiet {
+            // After the word, only sound that carries straight on from it belongs to it.
+            let isApart = sound.map { time(index) - time($0 + 1) > .milliseconds(100) } ?? (time(index) >= spare)
+            if time(index) >= word.end, isApart { break }
+            sound = index
+        }
+        // A word too soft to hear keeps its times and all the room it had.
+        guard let sound else { return (word.end, min(spare, limit)) }
+        var edge = sound + 1
+        while edge < track.decibels.count, time(edge) < time(sound + 1) + tuning.clearTail, track.decibels[edge] > soft { edge += 1 }
+        return (time(sound + 1), min(max(word.end, time(edge) + tuning.clearTail), limit))
     }
 
-    func quietPoint(before start: MediaTime, notBefore limit: MediaTime, tuning: CutTuning) -> MediaTime {
-        var point = start - tuning.lead
-        while isReliable, let track, point > start - tuning.lead - tuning.lead, point > limit,
-              !isQuiet(MediaRange(start: point - track.step, end: point)) { point = point - track.step }
-        return max(point, limit)
+    /// Where a line starts being heard, and where to cut before it. A breath just before it stays with it.
+    func start(of word: MediaRange, notBefore limit: MediaTime, tuning: CutTuning) -> (sound: MediaTime, edge: MediaTime) {
+        let spare = word.start - tuning.lead
+        guard isReliable, let track else { return (word.start, max(spare, limit)) }
+        let (first, last) = (steps(to: max(limit, spare - tuning.lead)), steps(to: word.end))
+        var sound: Int?
+        for index in (first..<max(first, last)).reversed() where track.decibels[index] > quiet {
+            let isApart = sound.map { time($0) - time(index + 1) > .milliseconds(40) } ?? (time(index) < spare)
+            if time(index) < word.start, isApart { break }
+            sound = index
+        }
+        guard let sound else { return (word.start, max(spare, limit)) }
+        let edge = min(word.start, time(sound) - tuning.clearLead)
+        let earliest = max(limit, time(sound) - tuning.longestBreath)
+        return (time(sound), max(limit, breath(before: edge, notBefore: earliest).map { $0 - .milliseconds(20) } ?? edge))
     }
+
+    /// The start of a breath: soft sound that lasts, clearly above the room. One that began too long ago is cut at its quietest moment.
+    private func breath(before edge: MediaTime, notBefore earliest: MediaTime) -> MediaTime? {
+        guard let track else { return nil }
+        let (first, last) = (steps(to: earliest), steps(to: edge))
+        guard last - first >= 4 else { return nil }
+        let isSoft = (first..<last).map { track.decibels[$0] > soft }
+        var (begins, length) = (last, 0)
+        var index = last - 1
+        while index >= first {
+            let end = index
+            // One quiet step in the middle is still the same breath.
+            while index >= first, isSoft[index - first] || (index > first && index < end && isSoft[index - first - 1]) { index -= 1 }
+            if end - index >= 4 { (begins, length) = (index + 1, length + end - index) }
+            index -= 1
+        }
+        guard length > 0 else { return nil }
+        guard begins == first else { return time(begins) }
+        let quietest = (first..<last).min { track.decibels[$0] < track.decibels[$1] } ?? first
+        return time(quietest)
+    }
+
+    private func steps(to time: MediaTime) -> Int {
+        guard let track else { return 0 }
+        return min(track.decibels.count, max(0, Int((time.seconds / track.step.seconds + 0.001).rounded(.down))))
+    }
+    private func time(_ index: Int) -> MediaTime { MediaTime(rounding: Double(index) * (track?.step.seconds ?? 0)) }
 }

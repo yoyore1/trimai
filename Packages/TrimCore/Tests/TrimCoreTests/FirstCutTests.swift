@@ -110,11 +110,12 @@ extension FirstCut {
             return next.range.start - last.range.end
         }
         var state = cut.state
-        #expect(try silenceLeft(state) == .milliseconds(140 + 80 + 160))
+        #expect(try silenceLeft(state) == .milliseconds(220))
         state.pace = .tight
+        // Without any sound to go by, the words keep the room they need.
         #expect(try silenceLeft(state) == .milliseconds(140 + 80))
         state.pace = .relaxed
-        #expect(try silenceLeft(state) == .milliseconds(140 + 80 + 400))
+        #expect(try silenceLeft(state) == .milliseconds(300))
 
         let pause = try #require(cut.material.segments.first { $0.kind == .silence })
         var kept = try cut.state.applying([.restoreRange(pause.id)], origin: .creator, material: cut.material)

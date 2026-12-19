@@ -50,9 +50,12 @@ public struct SourceSegment: Hashable, Codable, Sendable {
     public let words: [Word]
     /// The take this line was filmed with. It follows that take in and out of the cut.
     public let attachedTo: SegmentID?
+    /// For a pause, the whole quiet stretch from the last sound before it to the next one after it. Part of it belongs to the lines
+    /// on either side. Projects made before this was measured don't have it, and keep the pauses they had.
+    public let quiet: MediaRange?
 
     public init(id: SegmentID, assetID: AssetID, range: MediaRange, kind: Kind, title: String,
-                words: [Word] = [], attachedTo: SegmentID? = nil) {
+                words: [Word] = [], attachedTo: SegmentID? = nil, quiet: MediaRange? = nil) {
         self.id = id
         self.assetID = assetID
         self.range = range
@@ -60,6 +63,7 @@ public struct SourceSegment: Hashable, Codable, Sendable {
         self.title = title
         self.words = words
         self.attachedTo = attachedTo
+        self.quiet = quiet
     }
 
     public var transcript: String { words.map(\.text).joined(separator: " ") }
@@ -117,6 +121,12 @@ public struct SourceMaterial: Hashable, Codable, Sendable {
     }
 
     public func segment(_ id: SegmentID) -> SourceSegment? { segmentIndex[id].map { segments[$0] } }
+    /// The pause that ends where this stretch of the same clip starts.
+    func pause(before start: MediaTime, of id: SegmentID) -> SourceSegment? {
+        guard let index = segmentIndex[id], index > 0 else { return nil }
+        let pause = segments[index - 1]
+        return pause.kind == .silence && pause.assetID == segments[index].assetID && pause.range.end == start ? pause : nil
+    }
     public func takeGroup(_ id: TakeGroupID) -> TakeGroup? { takeGroups.first { $0.id == id } }
     public func takeGroup(containing id: SegmentID) -> TakeGroup? { groupIndex[id].map { takeGroups[$0] } }
     /// Every moment of one take. Someone who pauses in the middle of a line leaves it in several.

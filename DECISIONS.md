@@ -19,6 +19,9 @@
 - A line that is said again word for word and then carries on replaces the first try, however short the pause, when it has five words or more. Four are enough when the first try sounded like a question. Shorter ones can be for effect: "I love this one. I love this one so much."
 - Muttering such as "wait" goes only when the line before it is said again afterwards. The same words in an ordinary sentence stay.
 - An AI model may pick which lines stay, and nothing else. Its answer is a list of line numbers. One that names a line that doesn't exist, or leaves nothing in, is thrown away and our own rules make the cut.
+- A pause is measured from the last sound to the next one, and the pace sets that total: shorter in the middle of a sentence, longer after a full stop. It is never longer than it was filmed. One the creator kept plays in full.
+- A breath belongs to the line it was taken for. When the room is too loud to tell, lines keep wider edges instead.
+- Sound and picture always cut at the same moment. Letting one run over the other suits extra shots, but with one person talking to the camera the lips stop matching.
 - The cutting thresholds are starting points. They were tuned on invented shoots and need calibrating on real footage.
 
 ## Brief
@@ -34,6 +37,7 @@
 ## Media
 
 - The player and the export are built from the same plan, so they can't drift apart.
+- At a cut the two sounds blend for 40 milliseconds. Much shorter isn't possible: Apple's mixer takes about 25 to go from silent to full.
 - A file counts as saved only after its length, order, sound and last frame are checked.
 - Sound never leaves the phone. Without speech recognition only long silences are cut, and the app says so.
 - iOS 26 has two better recognisers, one for newer phones and one for older ones. They download their files from Apple once, and the app says when that's happening. If that fails, the recogniser from before iOS 26 is used. If nothing works, the video waits and can be tried again.

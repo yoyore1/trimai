@@ -65,7 +65,25 @@ The first runs were on 19 December 2026, with made-up and written videos only, n
 - A line the model isn't sure about stays in, and the app asks about it: "Does this line belong?"
 - Takes can still be swapped when the model keeps one whole take of a line. Otherwise what it left out can be put back in Cuts.
 - Proven on a Mac: the model's saved answers for the 100 made-up videos, put through the app's cutting code, give the same 188 of 200, and the cut always holds exactly the lines that were picked. The app's own request got a right answer in 1.2 seconds. A wrong key, a timeout and no connection all fall back to our rules.
-- Not proven: any of it on a real video on the iPhone.
+- The owner tried it on their iPhone on 19 December and called the cut amazing. The report from it hasn't been read yet.
+
+## Pauses that flow
+
+After that cut the owner asked for pauses that flow better. Three things changed, all in how a chosen line is joined to the next. Which lines stay is untouched.
+
+- **Pauses aim for a total.** Before, a pause was a fixed amount plus some room on each side, and the total changed from cut to cut. Now everything from the last sound to the next one counts. A pause that would lose less than 0.1 seconds isn't cut.
+- **Breaths stay whole.** Soft sound just before a line, up to a third of a second, stays with that line and goes when it goes. A breath can make a pause longer than the pace asks for.
+- **The room never drops out at a cut.** The two sounds run into each other for 40 milliseconds. Apple's mixer needs about 25 to go from silent to full, so the old 8 millisecond fades were really small dips.
+
+| Quiet that is heard | Relaxed | Natural | Tight |
+| --- | --- | --- | --- |
+| Middle of a sentence | 0.30 s | 0.22 s | 0.14 s |
+| End of a sentence | 0.50 s | 0.35 s | 0.22 s |
+
+Measured on a Mac with the sound of two of the owner's videos and made-up words, the old pauses came out at 0.38 to 0.44 seconds on Natural and 0.62 to 0.68 on Relaxed, whether a sentence had ended or not. The new ones land on the table, and one is 0.30 because of a breath. An edit the owner recorded earlier had pauses of 0.58 and 0.68, which looks like Relaxed.
+
+- Proven: 168 engine tests and 25 `TrimMedia` tests pass, and the invented shoots score exactly as before. Older projects keep the pauses they had.
+- Not proven: how it sounds. The numbers are a first guess, for the owner to judge by ear. The test report now lists the pace and every pause, in the cut and as filmed.
 
 ## What has been proven
 

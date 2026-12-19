@@ -59,6 +59,47 @@ private func frames(_ asset: AVAsset, _ composition: AVVideoComposition? = nil, 
         #expect(abs(Double(onset) / 50 - 10.5) < 0.04)
     }
 
+    /// The sound of the finished cut, in steps of a few milliseconds, the way the player and the export both mix it.
+    private func loudness(_ cut: RenderedCut, stepMs: Int) async throws -> [Double] {
+        let reader = try AVAssetReader(asset: cut.asset)
+        let output = AVAssetReaderAudioMixOutput(audioTracks: try await cut.asset.loadTracks(withMediaType: .audio), audioSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+        ])
+        output.audioMix = cut.audioMix
+        reader.add(output)
+        try #require(reader.startReading())
+        var samples: [Float] = []
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            samples += try block.dataBytes().withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        }
+        let size = 44_100 * stepMs / 1000
+        return stride(from: 0, to: samples.count - size, by: size).map { start -> Double in
+            var energy = 0.0
+            for sample in samples[start..<(start + size)] { energy += Double(sample * sample) }
+            return 10 * log10(energy / Double(size) + 1e-12)
+        }
+    }
+
+    /// With a cut in the middle of a quiet room, nothing should tell you where it was.
+    @Test func theRoomNeverDropsOutAtACut() async throws {
+        let clip = try await TestClip.make(seconds: 6, tones: [], room: 600)
+        func range(_ start: Int64, _ end: Int64) -> MediaRange { MediaRange(start: .milliseconds(start), end: .milliseconds(end)) }
+        // The fourth piece is too short to blend. The last starts where the clip does, and the one before it ends where the clip does.
+        let ranges = [range(0, 1000), range(2000, 2700), range(4000, 4500), range(5000, 5030), range(3000, 3600), range(0, 400),
+                      range(5500, 6000), range(1000, 1400)]
+        let cut = try await CutRenderer.render(RenderPlan(clips: ranges.map { (clip, $0) }, shape: .vertical))
+        #expect(abs(cut.asset.duration.seconds - 4.13) < 0.002)
+        let levels = try await loudness(cut, stepMs: 5)
+        let usual = levels.sorted()[levels.count / 2]
+        for join in [1.0, 1.7, 2.83, 3.23, 3.73] {
+            let near = levels[Int(join * 200) - 8..<Int(join * 200) + 8]
+            #expect(near.allSatisfy { abs($0 - usual) < 2 }, "at \(join): \(near.map { ($0 - usual).rounded() })")
+        }
+        #expect(levels.allSatisfy { $0 < usual + 2 })
+    }
+
     @Test func aPhoneHeldUprightStaysUpright() async throws {
         let (project, clip) = try await coffee(isRotated: true)
         let cut = try await CutRenderer.render(RenderPlan(project: project) { _ in clip })
