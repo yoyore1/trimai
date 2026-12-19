@@ -76,6 +76,27 @@ The first runs were on 19 December 2026, with made-up and written videos only, n
 - Proven on a Mac: the model's saved answers for the 100 made-up videos, put through the app's cutting code, give the same 188 of 200, and the cut always holds exactly the lines that were picked. The app's own request got a right answer in 1.2 seconds. A wrong key, a timeout and no connection all fall back to our rules.
 - The owner tried it on their iPhone on 19 December and called the cut amazing. The report from it hasn't been read yet.
 
+## Could a model understand Ask Pip requests?
+
+Pip knows a set of commands today. On 19 December GPT-6.2 Sol got 40 everyday requests, such as "bro im yapping too much", on five made-up videos, twice each. It could only answer with edits the app already has. `scripts/pip-test` holds the requests and the right answers, which were written before it was asked. Nothing in the app uses this yet.
+
+| Kind of request | Right |
+| --- | --- |
+| Cut the rambling | 16 of 16 |
+| Make it punchier | 8 of 8 |
+| Direct, such as "get rid of the sandwich" | 16 of 16 |
+| Longer, messier video without full stops | 13 of 16 |
+| Stronger start | 6 of 8 |
+| Shorter, or under a length | 6 of 8 |
+| Can't be done, or too vague | 4 of 8 |
+| All | 69 of 80 |
+
+- The usual wait was 1.5 seconds, the longest 5.8, and a request cost 0.28 cents. The edits were the same both times for 33 of the 40.
+- The clear mistake: to reach 15 seconds it cut the opening line, both times.
+- The rest can be argued about. It made sensible edits for "make it better" and "make it go viral" where the answer key wanted a question, said a start was already strong enough, and cut "so yeah that's everything I know so far".
+- It never asked a question, not once in 80. The app can't count on it to, so every change needs to be shown before it happens.
+- The same person wrote the videos, the instructions and the answers, so real requests on real videos will be harder.
+
 ## Pauses that flow
 
 After that cut the owner asked for pauses that flow better. Three things changed, all in how a chosen line is joined to the next. Which lines stay is untouched.
