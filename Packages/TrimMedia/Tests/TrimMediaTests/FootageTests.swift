@@ -87,6 +87,30 @@ private struct ScriptedListener: Listening {
         #expect(project.timeline.duration.seconds < 6.5 && project.timeline.duration.seconds > 4)
     }
 
+    @Test func theOlderRecogniserStepsInWhenTheNewerOneCant() async throws {
+        let words = [HeardWord(text: "Coffee", range: MediaRange(start: .zero, end: .seconds(1)))]
+        func hear(newer: Result<[HeardWord]?, ListeningError>, older: Result<[HeardWord], ListeningError>) async throws -> [HeardWord] {
+            try await DeviceListener(newer: { _, _ in try newer.get() }, older: { _, _ in try older.get() })
+                .words(in: URL(fileURLWithPath: "/nowhere.caf"), locale: Locale(identifier: "en_US"))
+        }
+        #expect(try await hear(newer: .success(words), older: .failure(.failed)) == words)
+        #expect(try await hear(newer: .success(nil), older: .success(words)) == words)
+        #expect(try await hear(newer: .failure(.needsDownload), older: .success(words)) == words)
+        // With neither, the creator is told about the download, not that their language can't be read.
+        await #expect(throws: ListeningError.needsDownload) { try await hear(newer: .failure(.needsDownload), older: .failure(.languageUnavailable)) }
+        await #expect(throws: ListeningError.notAllowed) { try await hear(newer: .success(nil), older: .failure(.notAllowed)) }
+    }
+
+    @Test func aLanguageWithoutThatCountryUsesItsUsualVersion() {
+        let available = ["en-AU", "en-GB", "en-US", "es-MX", "es-ES", "pt-BR"].map(Locale.init(identifier:))
+        func best(_ name: String) -> String? { LanguageMatch.best(for: Locale(identifier: name), in: available)?.identifier(.bcp47) }
+        #expect(best("en_GB") == "en-GB")
+        #expect(best("en_NO") == "en-US")
+        #expect(best("es_AR") == "es-ES")
+        #expect(best("pt_PT") == "pt-BR")
+        #expect(best("nb_NO") == nil)
+    }
+
     @Test func aMissingOriginalStopsTheJob() async throws {
         let asset = SourceAsset(id: "gone", fileName: "gone.mov", duration: .seconds(3), hasAudio: true)
         await #expect(throws: ImportError.missing) {

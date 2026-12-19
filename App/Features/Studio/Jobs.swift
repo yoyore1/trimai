@@ -9,6 +9,7 @@ extension JobFailure {
         case .noSpace: "Your iPhone is out of storage."
         case .needsPlan: "This needs a plan."
         case .notEnoughMinutes: "There aren’t enough minutes left."
+        case .needsDownload: "Your iPhone needs to download its speech files once. Connect to the internet and try again."
         case .unexpected: "Something went wrong. Your clip is safe."
         }
     }

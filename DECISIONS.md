@@ -5,10 +5,11 @@
 - Originals never change. Every edit is a new revision, and revision numbers are never reused.
 - What the creator keeps, restores or removes survives hook swaps. Automatic edits can't touch a protected moment.
 - A line filmed with one opening leaves with it, unless the creator restored or protected it.
-- A saved version refuses edits. Changing it starts a new version, and the saved file stays as it was.
+- A saved version refuses edits. Changing it starts the next version, and the saved file stays as it was.
 - Suggestions written for an older revision are refused.
 - Quiet stretches are cut only when the picture is still and there is no sound. Without that evidence they stay.
 - Different numbers, or an added "not", never count as a retake of the same line.
+- A line filmed later as a pickup lands at the end of the cut, where it can be moved.
 - The cutting thresholds are starting points. They need calibrating on real footage.
 
 ## Brief
@@ -26,6 +27,33 @@
 - The player and the export are built from the same plan, so they can't drift apart.
 - A file counts as saved only after its length, order, sound and last frame are checked.
 - Sound never leaves the phone. Without speech recognition only long silences are cut, and the app says so.
+- iOS 26 has a better recogniser, which downloads its files from Apple once. If that fails, the older one is used. If neither works, the video waits and can be tried again.
+- A missing recording can only be replaced with the same recording.
+
+## Working through videos
+
+- The review screen always comes before any minutes are used.
+- One video is processed at a time, because phones get hot. A video that fails never holds up the others.
+- Work pauses when the app leaves the screen and starts again when it's back. The app says so.
+
+## Camera
+
+- The camera and microphone are asked for when the camera opens, never earlier. A rehearsal uses neither.
+- A retake never replaces an earlier take. Takes stay in Storage until they're used or erased.
+- Nothing vibrates while filming, and playing a take back never changes the camera's sound settings.
+
+## Plan and minutes
+
+- Only the App Store decides who has a plan, what it costs and who gets a trial.
+- The same footage is counted once, however often it's imported, retried or edited. Failed work gives its minutes back.
+- Minutes are counted on the phone. Keeping them in step between two phones needs a server.
+- Test builds without a product to sell let footage through and say so in Profile. Release builds never do.
+
+## First run
+
+- The demonstrations run through the real edit engine, and the offer shows the cut the creator just made.
+- Without the sample clip, the reveal and the demonstrations are skipped and drawn artwork takes their place.
+- Onboarding and the editor share one sample clip, so replacing it means changing one clip and its manifest.
 
 ## Storage
 
@@ -34,5 +62,9 @@
 
 ## Design
 
-- Onboarding and the editor share one sample clip, so replacing it means changing one clip and its manifest.
 - Where the references disagree, a restored line survives a hook swap, as the written brief says.
+
+## Public repository
+
+- The price, minutes, product and bundle ID in Git are stand-ins. The real ones go in a local file that Git ignores.
+- No video is ever in Git. GitHub's Macs draw a stand-in clip with the sample's timing and a title on each moment.

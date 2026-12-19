@@ -17,7 +17,7 @@ public struct JobClip: Hashable, Codable, Sendable, Identifiable {
 }
 
 public enum JobFailure: String, Codable, Sendable {
-    case missingFile, unreadable, noSpace, needsPlan, notEnoughMinutes, unexpected
+    case missingFile, unreadable, noSpace, needsPlan, notEnoughMinutes, needsDownload, unexpected
 
     /// Whether trying again without changing anything could work.
     public var canRetry: Bool { self != .missingFile && self != .unreadable }

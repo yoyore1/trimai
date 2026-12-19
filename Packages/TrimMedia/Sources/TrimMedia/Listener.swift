@@ -7,6 +7,8 @@ public enum ListeningError: Error, Equatable, Sendable {
     case notAllowed
     /// This phone can't transcribe this language without sending the sound away, so it doesn't.
     case languageUnavailable
+    /// The phone has to fetch its speech files from Apple first, and couldn't.
+    case needsDownload
     case failed
 }
 
@@ -17,13 +19,61 @@ public protocol Listening: Sendable {
 
 /// Uses the best speech recognition the phone has. Sound never leaves the device.
 public struct DeviceListener: Listening {
-    public init() {}
+    /// Answers nil when this phone or language doesn't have it.
+    private let newer: @Sendable (URL, Locale) async throws -> [HeardWord]?
+    private let older: @Sendable (URL, Locale) async throws -> [HeardWord]
+
+    public init() {
+        self.init(newer: { recording, locale in
+            guard #available(iOS 26, macOS 26, *) else { return nil }
+            return try await NewerListener().words(in: recording, locale: locale)
+        }, older: { recording, locale in try await OlderListener().words(in: recording, locale: locale) })
+    }
+
+    init(newer: @escaping @Sendable (URL, Locale) async throws -> [HeardWord]?,
+         older: @escaping @Sendable (URL, Locale) async throws -> [HeardWord]) {
+        (self.newer, self.older) = (newer, older)
+    }
 
     public func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
-        if #available(iOS 26, macOS 26, *), let words = try await NewerListener().words(in: recording, locale: locale) {
-            return words
+        var problem: Error?
+        do {
+            if let words = try await newer(recording, locale) { return words }
+        } catch {
+            try Task.checkCancellation()
+            problem = error
         }
-        return try await OlderListener().words(in: recording, locale: locale)
+        // Without a connection the newer one may be missing its files, while the older one already has its own.
+        do {
+            return try await older(recording, locale)
+        } catch ListeningError.languageUnavailable {
+            throw problem ?? ListeningError.languageUnavailable
+        }
+    }
+
+    /// The languages this phone can read by itself, or could after a download from Apple.
+    public static func languages() async -> [Locale] {
+        var found = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition ?? false }
+        if #available(iOS 26, macOS 26, *), SpeechTranscriber.isAvailable { found += await SpeechTranscriber.supportedLocales }
+        var seen: Set<String> = []
+        return found.filter { seen.insert($0.identifier(.bcp47)).inserted }.sorted { $0.identifier < $1.identifier }
+    }
+
+    public static func canRead(_ locale: Locale) async -> Bool { LanguageMatch.best(for: locale, in: await languages()) != nil }
+}
+
+/// Phones are often set to a language in a country without its own version of it, such as English in Norway.
+enum LanguageMatch {
+    /// The same language and country, or else that language's most common version.
+    static func best(for locale: Locale, in available: [Locale]) -> Locale? {
+        guard let code = locale.language.languageCode else { return nil }
+        let same = available.filter { $0.language.languageCode == code }
+        let usual = Locale.Language(identifier: Locale.Language(languageCode: code).maximalIdentifier).region
+        return same.first { $0.region == locale.region } ?? same.first { $0.region == usual } ?? same.first
+    }
+
+    static func recogniser(for locale: Locale) -> SFSpeechRecognizer? {
+        best(for: locale, in: Array(SFSpeechRecognizer.supportedLocales())).flatMap(SFSpeechRecognizer.init(locale:))
     }
 }
 
@@ -32,11 +82,14 @@ public struct DeviceListener: Listening {
 struct NewerListener {
     /// Nil when this phone or language doesn't support it.
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord]? {
-        guard SpeechTranscriber.isAvailable, let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
+        guard SpeechTranscriber.isAvailable, let supported = LanguageMatch.best(for: locale, in: await SpeechTranscriber.supportedLocales) else { return nil }
         let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [],
                                             attributeOptions: [.audioTimeRange, .transcriptionConfidence])
-        if let download = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            try await download.downloadAndInstall()
+        do {
+            if let download = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await download.downloadAndInstall() }
+        } catch {
+            try Task.checkCancellation()
+            throw ListeningError.needsDownload
         }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let collecting = Task {
@@ -85,7 +138,7 @@ enum WordTiming {
 private struct OlderListener {
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
         guard await SpeechPermission.request() else { throw ListeningError.notAllowed }
-        guard let recogniser = SFSpeechRecognizer(locale: locale), recogniser.isAvailable, recogniser.supportsOnDeviceRecognition
+        guard let recogniser = LanguageMatch.recogniser(for: locale), recogniser.isAvailable, recogniser.supportsOnDeviceRecognition
         else { throw ListeningError.languageUnavailable }
         let request = SFSpeechURLRecognitionRequest(url: recording)
         request.requiresOnDeviceRecognition = true

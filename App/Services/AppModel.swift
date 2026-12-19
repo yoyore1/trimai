@@ -285,7 +285,13 @@ final class AppModel {
     }
 
     nonisolated static func words(for error: Error) -> String {
-        switch error as? ImportError {
+        if error as? ListeningError == .needsDownload { return JobFailure.needsDownload.words }
+        switch error as? UsageError {
+        case .needsPlan: return JobFailure.needsPlan.words
+        case .notEnough: return JobFailure.notEnoughMinutes.words
+        case nil: break
+        }
+        return switch error as? ImportError {
         case .copyProtected: "That video is copy-protected, so it can’t be edited."
         case .tooShort: "That video is too short to edit."
         case .noSpace: "Your iPhone is out of storage. Free some space and try again."
@@ -446,7 +452,8 @@ final class AppModel {
     }
 
     private nonisolated static func failure(for error: Error) -> JobFailure {
-        switch error as? ImportError {
+        if error as? ListeningError == .needsDownload { return .needsDownload }
+        return switch error as? ImportError {
         case .missing: .missingFile
         case .unreadable, .copyProtected, .tooShort: .unreadable
         case .noSpace: .noSpace

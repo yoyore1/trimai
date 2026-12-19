@@ -14,18 +14,13 @@ public final class LiveListener: @unchecked Sendable {
 
     /// Nil when this phone can't listen in this language without sending the sound away.
     public init?(locale: Locale, onText: @escaping @Sendable (String) -> Void) {
-        guard let recogniser = SFSpeechRecognizer(locale: locale), recogniser.supportsOnDeviceRecognition else { return nil }
+        guard let recogniser = LanguageMatch.recogniser(for: locale), recogniser.supportsOnDeviceRecognition else { return nil }
         self.recogniser = recogniser
         self.onText = onText
     }
 
     public static func isSupported(_ locale: Locale) -> Bool {
-        SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition ?? false
-    }
-
-    /// The languages this phone can transcribe by itself.
-    public static func languages() -> [Locale] {
-        SFSpeechRecognizer.supportedLocales().filter(isSupported).sorted { $0.identifier < $1.identifier }
+        LanguageMatch.recogniser(for: locale)?.supportsOnDeviceRecognition ?? false
     }
 
     public func start() {

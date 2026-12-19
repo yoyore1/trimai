@@ -81,6 +81,14 @@ import TrimMedia
         #expect(app.projects[0].material.hasUnheardSpeech)
     }
 
+    @Test func missingSpeechFilesCanBeTriedAgain() async throws {
+        let app = await library.open(listener: ScriptedListener(error: .needsDownload))
+        try await app.addToDraft(TestClip.make(seconds: 9, tones: [1...3, 6...8]), origin: .imported)
+        try app.startCutting()
+        try await eventually("The job didn’t stop") { app.queue.jobs.first?.failure != nil }
+        #expect(app.queue.jobs[0].failure == .needsDownload && JobFailure.needsDownload.canRetry && app.projects.isEmpty)
+    }
+
     @Test func deletedFootageIsKeptUntilItIsErased() async throws {
         let app = await library.open(listener: kitchen)
         try await app.addToDraft(TestClip.make(seconds: 9, tones: [1...2.5, 5...7]), origin: .imported)

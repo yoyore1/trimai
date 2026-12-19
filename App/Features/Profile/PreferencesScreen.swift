@@ -5,6 +5,7 @@ import TrimMedia
 struct PreferencesScreen: View {
     @Environment(AppModel.self) private var app
     @State private var languages: [Locale] = []
+    @State private var canRead = true
 
     var body: some View {
         @Bindable var preferences = app.preferences
@@ -52,11 +53,12 @@ struct PreferencesScreen: View {
                 }
                 .rowLine()
             }
-            if !LiveListener.isSupported(preferences.locale) {
+            if !canRead {
                 Notice(text: "Your iPhone can’t read words in this language by itself yet, so Pip can only cut long silences.").padding(.top, 10)
             }
         }
-        .task { languages = await Task.detached { LiveListener.languages() }.value }
+        .task { languages = await Task.detached { await DeviceListener.languages() }.value }
+        .task(id: preferences.language) { canRead = await DeviceListener.canRead(preferences.locale) }
     }
 
     private func heading(_ text: String) -> some View {

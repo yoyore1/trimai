@@ -62,29 +62,30 @@ import Testing
 }
 
 @Suite("Minutes and plans") struct UsageTests {
-    let terms = PlanTerms(trialMinutes: 15, monthlyMinutes: 600)
+    /// Stand-in limits, the same as in Config/Base.xcconfig.
+    let terms = PlanTerms(trialMinutes: 10, monthlyMinutes: 100)
     let start = Date(timeIntervalSince1970: 1_000_000)
     var trial: Plan { Plan(status: .active, isTrial: true, periodStart: start, periodEnd: start.addingTimeInterval(3 * 86400)) }
     func clip(_ name: String, minutes: Int64, from: Int64 = 0) -> SourceSpan {
         SourceSpan(fingerprint: name, range: MediaRange(start: .seconds(from * 60), end: .seconds((from + minutes) * 60)))
     }
 
-    @Test func threeFourMinuteClipsLeaveThree() throws {
+    @Test func threeClipsUseUpMostOfATrial() throws {
         var ledger = UsageLedger()
         let allowance = try #require(trial.allowance(terms, at: start))
         for name in ["a", "b", "c"] {
-            try ledger.reserve(name, spans: [clip(name, minutes: 4)], allowance: allowance, now: start)
+            try ledger.reserve(name, spans: [clip(name, minutes: 3)], allowance: allowance, now: start)
             ledger.settle(name)
         }
-        #expect(ledger.left(in: allowance) == .seconds(180))
-        #expect(throws: UsageError.notEnough(needed: .seconds(240), left: .seconds(180))) {
-            try ledger.reserve("d", spans: [clip("d", minutes: 4)], allowance: allowance, now: start)
+        #expect(ledger.left(in: allowance) == .seconds(60))
+        #expect(throws: UsageError.notEnough(needed: .seconds(180), left: .seconds(60))) {
+            try ledger.reserve("d", spans: [clip("d", minutes: 3)], allowance: allowance, now: start)
         }
         // Choosing a shorter part of the clip makes it fit.
-        try ledger.reserve("d", spans: [clip("d", minutes: 3)], allowance: allowance, now: start)
+        try ledger.reserve("d", spans: [clip("d", minutes: 1)], allowance: allowance, now: start)
         #expect(ledger.left(in: allowance) == .zero)
         #expect(throws: UsageError.self) {
-            try ledger.reserve("e", spans: [clip("long", minutes: 16)], allowance: allowance, now: start)
+            try ledger.reserve("e", spans: [clip("long", minutes: 11)], allowance: allowance, now: start)
         }
     }
 
@@ -105,16 +106,16 @@ import Testing
     @Test func failedAndAbandonedWorkIsFree() throws {
         var ledger = UsageLedger()
         let allowance = try #require(trial.allowance(terms, at: start))
-        try ledger.reserve("a", spans: [clip("a", minutes: 10)], allowance: allowance, now: start)
+        try ledger.reserve("a", spans: [clip("a", minutes: 7)], allowance: allowance, now: start)
         #expect(throws: UsageError.self) {
-            try ledger.reserve("b", spans: [clip("b", minutes: 10)], allowance: allowance, now: start)
+            try ledger.reserve("b", spans: [clip("b", minutes: 7)], allowance: allowance, now: start)
         }
         ledger.release("a")
         ledger.settle("a")
         #expect(ledger.used(in: allowance) == .zero)
-        try ledger.reserve("a", spans: [clip("a", minutes: 10)], allowance: allowance, now: start)
-        try ledger.reserve("b", spans: [clip("b", minutes: 10)], allowance: allowance, now: start.addingTimeInterval(90000))
-        #expect(ledger.used(in: allowance) == .seconds(600))
+        try ledger.reserve("a", spans: [clip("a", minutes: 7)], allowance: allowance, now: start)
+        try ledger.reserve("b", spans: [clip("b", minutes: 7)], allowance: allowance, now: start.addingTimeInterval(90000))
+        #expect(ledger.used(in: allowance) == .seconds(420))
     }
 
     @Test func plansDecideWhatCanBeProcessed() {
@@ -125,16 +126,16 @@ import Testing
         #expect(!plan(.active, ends: -1) && !plan(.paymentFailed) && !plan(.expired) && !plan(.refunded) && !plan(.none))
         #expect(Plan.none.allowance(terms, at: start) == nil)
         let paid = Plan(status: .active, periodStart: start, periodEnd: start.addingTimeInterval(100))
-        #expect(paid.allowance(terms, at: start)?.limit == .seconds(36000))
+        #expect(paid.allowance(terms, at: start)?.limit == .seconds(6000))
     }
 
     @Test func aNewMonthStartsFresh() throws {
         var ledger = UsageLedger()
-        let first = Allowance(limit: .seconds(600), since: start)
-        try ledger.reserve("a", spans: [clip("a", minutes: 10)], allowance: first, now: start)
+        let first = Allowance(limit: .seconds(300), since: start)
+        try ledger.reserve("a", spans: [clip("a", minutes: 5)], allowance: first, now: start)
         ledger.settle("a")
-        let next = Allowance(limit: .seconds(600), since: start.addingTimeInterval(30 * 86400))
-        #expect(ledger.left(in: first) == .zero && ledger.left(in: next) == .seconds(600))
+        let next = Allowance(limit: .seconds(300), since: start.addingTimeInterval(30 * 86400))
+        #expect(ledger.left(in: first) == .zero && ledger.left(in: next) == .seconds(300))
     }
 }
 

@@ -64,7 +64,7 @@ public struct FootageAnalyst: Sendable {
                     HeardWord(text: word.text, range: MediaRange(start: part.start + word.range.start, end: part.start + word.range.end),
                               confidence: word.confidence)
                 }
-            } catch is ListeningError { return nil }
+            } catch let error as ListeningError where error != .needsDownload { return nil }
         }
         return words
     }

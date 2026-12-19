@@ -126,8 +126,8 @@ private final class BundleMark {}
         let app = await openApp()
         #expect(await app.plans.buy() == .bought)
         let full = try #require(app.timeLeft)
+        let clip = try await TestClip.make(seconds: 9, tones: [1...2.5, 5...7])
         for _ in 1...2 {
-            let clip = try await TestClip.make(seconds: 9, tones: [1...2.5, 5...7])
             try await app.addToDraft(clip, origin: .imported)
             let count = app.projects.count
             try app.startCutting()
