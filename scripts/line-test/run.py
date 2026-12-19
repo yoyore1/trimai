@@ -180,7 +180,7 @@ def main():
     options.add_argument("--send", action="store_true", help="really ask the models, which costs money")
     options.add_argument("--real", action="store_true", help="also use the real videos in LineTest/real")
     options.add_argument("--models", nargs="+", choices=MODELS, default=list(MODELS))
-    options.add_argument("--effort", choices=["low", "medium", "high"], default="low")
+    options.add_argument("--effort", choices=["low", "medium", "high"], default="medium")
     options.add_argument("--made-up", type=int, default=8, help="how many of each kind of made-up video")
     options.add_argument("--times", type=int, default=1, help="how often each model gets each video")
     options.add_argument("--limit", type=float, default=8, help="stop before spending more dollars than this")

@@ -41,7 +41,18 @@ The owner says the next try was good, start and end included, except for one lin
 
 Fixing one line at a time only fixes the mistakes already seen. `scripts/line-test.sh` gives our rules and six AI models the same test videos and counts the wrong cuts. The AI only picks which lines stay; our code still makes the cuts.
 
-Our rules get 88 of 100 new made-up videos right, but 13 of 36 written ones. The written ones were partly made to be hard for rules, by an AI, so they aren't an average. No AI model has been asked yet. That needs the owner's keys, and real videos from different people before anything is decided.
+The first run was on 19 December 2026, with Claude models only and no real videos:
+
+| Who picks the lines | Made-up videos | Written ones | Cost for a test video |
+| --- | --- | --- | --- |
+| Our rules | 88 of 100 | 13 of 36 | Nothing |
+| Claude Opus 5.5, medium effort, asked twice | 188 of 200 | 72 of 72 | 0.7 cents |
+| Claude Haiku 5.5, medium effort, asked twice | 155 of 200 | 65 of 72 | Under a tenth of a cent |
+
+- Three of the made-up videos can't be cut right by anyone, because of where the lines are split.
+- Opus came out the same, right or wrong, both times on 132 of 136 videos.
+- Low effort was worse for every model. Sonnet 5.5 was worse than Haiku on the 60 videos it got, so it wasn't taken further.
+- Claude wrote the written videos and the instructions, and the test videos are short. That may flatter Claude. GPT models are ready to run but haven't been asked, because that account has no credit yet. Real videos decide.
 
 ## What has been proven
 
