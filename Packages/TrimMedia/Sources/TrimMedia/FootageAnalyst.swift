@@ -23,7 +23,10 @@ public struct FootageAnalyst: Sendable {
 
     /// The new lines in a short extra recording, ready to drop into a project that already exists.
     public func pickup(_ asset: SourceAsset, url: URL, locale: Locale = .current) async throws -> [SourceSegment] {
-        let cut = try FirstCutBuilder.build([await evidence(for: JobClip(asset: asset), url: url, locale, { _ in })])
+        // A pickup joins a video that has already started, so it needs no quiet moment of its own.
+        var tuning = CutTuning()
+        tuning.openingLead = .zero
+        let cut = try FirstCutBuilder.build([await evidence(for: JobClip(asset: asset), url: url, locale, { _ in })], tuning: tuning)
         let kept = Set(cut.state.timeline(in: cut.material).segmentIDs)
         let lines = cut.material.segments.filter { kept.contains($0.id) && $0.kind != .silence }.map { line in
             // A line that followed one of the pickup's own takes stands on its own here.

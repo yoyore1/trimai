@@ -18,9 +18,16 @@ The owner cut a video on a real iPhone, from a build made with Xcode 16.2. The c
 
 **Proven.** The engine half: 130 tests, including the exact failure. The iPhone half now builds with Xcode 16.2, its 23 `TrimMedia` tests pass on a Mac, and the app installs and opens on a real iPhone. No code had to change. An Xcode error, "no member `hasBelievableTiming`", didn't come back in a clean build or in a fresh build in Xcode's own folder, so it was most likely Xcode not noticing the new file `Hearing.swift`.
 
-**Not proven.** No video has been cut on an iPhone with the new listening yet. Why the save failed is still unknown. The report will say.
+**The second cut, same day.** The new listening ran on the iPhone: 25 seconds became 17, the words and their times were right, and the owner was happy with the middle and the end. The start was wrong in two ways, and both are fixed:
 
-**Next, on the iPhone.** Add the same video again, and copy the test report from the project's menu. Fix what the report shows. Still to write: tests in `TrimMedia` for the older recogniser's path.
+- The first try and the restart both stayed. The first try stopped halfway through a word, and the phone heard another word that starts the same way, so it looked like a different line. A broken-off word now counts as the same one, and a second "hey guys" after a pause counts as starting over.
+- Four quiet seconds stayed because the phone was moving. The cut now opens one second before the first line it keeps.
+
+**Proven.** The words the iPhone heard, run through the new rules on a Mac, give the cut the owner asked for. 144 engine tests and 23 `TrimMedia` tests pass, and 2,400 invented shoots score exactly as before.
+
+**Not proven.** The new start hasn't been seen on the iPhone yet. Why the first save failed is still unknown: the report had no save in it.
+
+**Next, on the iPhone.** Add the same video as a new project, because an old project keeps its old cut. Look at the start, then save it and copy the test report. Still to write: tests in `TrimMedia` for the older recogniser's path.
 
 ## What has been proven
 
@@ -57,7 +64,7 @@ A computer voice read the coffee script with a broken-off line and a “wait”,
 
 | What | Why |
 | --- | --- |
-| How well real voices are heard and cut | No real recording has been tried |
+| How well real voices are heard and cut | Only one real recording has been tried |
 | The camera, haptics, heat and long recordings | Simulators don't have them |
 | Purchases | Set aside. See below |
 | The sample video | It's a silent stand-in until the real one is filmed. GitHub's Macs draw a plain one |

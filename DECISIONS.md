@@ -8,9 +8,12 @@
 - A saved version refuses edits. Changing it starts the next version, and the saved file stays as it was.
 - Suggestions written for an older revision are refused.
 - Quiet stretches are cut only when the picture is still and there is no sound. Without that evidence they stay.
+- The start is the exception. A video opens one second before its first line, even when the picture moves, because that's nearly always the phone being put down. Real sound and moments marked "Keep this" still stay. The owner chose this on 19 December 2026. A silent product shot at the very start goes too, and can be put back in Cuts.
 - Different numbers, or an added "not", never count as a retake of the same line.
 - A line filmed later as a pickup lands at the end of the cut, where it can be moved.
 - Losing something that was said is worse than leaving an extra line in. When two lines might be different, both stay.
+- A video says hello once. A second "hey guys" after a pause means it started over, whatever words come next. The first try stays in Hooks. Past 25 words it could be the video itself, so both stay.
+- A line that stops before a pause without a full stop, on a word that starts like the next try's word, is the same line: "this blam" and "this blanket". At least four other words have to match.
 - The last complete try at a line wins. A broken-off later try never replaces a finished earlier one.
 - A take said with pauses in it is shown, swapped, moved and explained as one line.
 - Muttering such as "wait" goes only when the line before it is said again afterwards. The same words in an ordinary sentence stay.

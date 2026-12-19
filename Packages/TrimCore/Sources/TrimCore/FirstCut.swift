@@ -79,6 +79,8 @@ public struct CutTuning: Sendable {
     public var lead = MediaTime.milliseconds(80)
     public var tail = MediaTime.milliseconds(140)
     public var longestTail = MediaTime.milliseconds(320)
+    /// The quiet left before a video's first line. Zero treats the start like any other gap.
+    public var openingLead = MediaTime.seconds(1)
     public var uncertainWord = 0.35
     public init() {}
 }
@@ -97,6 +99,7 @@ public enum FirstCutBuilder {
             parts += split(clip, index: index, tuning: tuning, phrases: &phrases)
         }
         let finder = TakeFinder(phrases: phrases, script: script)
+        parts = trimmingStart(of: parts, phrases: phrases, finder: finder, lead: tuning.openingLead)
         return try assemble(clips, parts: parts, phrases: phrases, finder: finder, style: style, brief: brief, tuning: tuning)
     }
 
@@ -125,6 +128,45 @@ public enum FirstCutBuilder {
         var isEdge = false
         var isWholeClip = false
         var isMarked = false
+        /// No words, but something can be heard.
+        var hasSound = false
+
+        func with(_ range: MediaRange, kind: SourceSegment.Kind? = nil) -> Part {
+            Part(id: id, clip: clip, range: range, kind: kind ?? self.kind, phrase: phrase, isEdge: isEdge, isWholeClip: isWholeClip,
+                 isMarked: isMarked, hasSound: hasSound)
+        }
+    }
+
+    /// The video starts shortly before its first line. The quiet before that goes, even when the picture moves: that's the phone being
+    /// put down far more often than a product shot. Every take of the first line brings its own moment of quiet.
+    private static func trimmingStart(of parts: [Part], phrases: [Phrase], finder: TakeFinder, lead: MediaTime) -> [Part] {
+        guard lead > .zero, let first = phrases.indices.first(where: { finder.verdicts[$0] == .keep }), phrases[first].clip == 0 else { return parts }
+        let takes = finder.groups.first { $0.takes.contains(first) }?.takes ?? [first]
+        let opening = Set(takes.flatMap { finder.pieces[$0] ?? [$0] })
+        // Where the video itself goes on. From there, a quiet moment may be worth something again.
+        let goesOn = phrases.indices.first { finder.verdicts[$0] == .keep && !opening.contains($0) } ?? phrases.count
+        var isBeforeStart = true
+        let lastTry = takes.last { $0 < goesOn }
+        var result: [Part] = []
+        for part in parts {
+            if let phrase = part.phrase, takes.contains(phrase) {
+                var start = part.range.start
+                if let gap = result.last, gap.phrase == nil, gap.clip == part.clip, gap.range.end == start, !gap.isMarked, !gap.hasSound {
+                    start = min(start, max(gap.range.start, phrases[phrase].start - lead))
+                    result.removeLast()
+                    if start > gap.range.start { result.append(gap.with(MediaRange(start: gap.range.start, end: start))) }
+                }
+                result.append(part.with(MediaRange(start: start, end: part.range.end)))
+                if phrase == lastTry { isBeforeStart = false }
+            } else if isBeforeStart, part.phrase == nil, part.clip == 0, !part.isMarked, !part.hasSound {
+                var quiet = part.with(part.range, kind: .silence)
+                quiet.isEdge = true
+                result.append(quiet)
+            } else {
+                result.append(part)
+            }
+        }
+        return result
     }
 
     private static func split(_ clip: ClipEvidence, index: Int, tuning: CutTuning, phrases: inout [Phrase]) -> [Part] {
@@ -140,7 +182,8 @@ public enum FirstCutBuilder {
         let words = tidy(heard ?? [], in: clip.selection)
         if words.isEmpty {
             if heard == nil, let loudness = clip.loudness {
-                for (range, isQuiet) in quietStretches(loudness, in: clip.selection, atLeast: tuning.silenceWithoutWords) {
+                for (range, isQuiet) in quietStretches(loudness, in: clip.selection, atLeast: tuning.silenceWithoutWords,
+                                                             lead: index == 0 ? tuning.openingLead : .zero) {
                     let isEdge = range.start == clip.selection.start || range.end == clip.selection.end
                     add(range, isQuiet ? .silence : .speech, isEdge: isQuiet && isEdge)
                 }
@@ -164,6 +207,7 @@ public enum FirstCutBuilder {
             if start - cursor < tuning.shortestGap { start = cursor }
             let before = MediaRange(start: cursor, end: start)
             add(before, kind(of: before, clip, sound, tuning), isEdge: position == 0)
+            if before.isValid { parts[parts.count - 1].hasSound = before.duration >= tuning.possibleAction && sound.activity(in: before) >= 0.3 }
 
             // Leave at least half of a short gap for the first sound of the next word.
             let room = last + (nextWord - last).half
@@ -252,7 +296,7 @@ public enum FirstCutBuilder {
     }
 
     private static func quietStretches(_ loudness: LoudnessTrack, in selection: MediaRange,
-                                       atLeast shortest: MediaTime) -> [(MediaRange, Bool)] {
+                                       atLeast shortest: MediaTime, lead: MediaTime) -> [(MediaRange, Bool)] {
         let levels = SoundLevels(loudness, words: [])
         var result: [(MediaRange, Bool)] = []
         var cursor = selection.start
@@ -262,8 +306,10 @@ public enum FirstCutBuilder {
             let isEdge = quiet.start == selection.start || quiet.end == selection.end
             guard quiet.duration >= (isEdge ? shortest.half : shortest) else { return }
             // Keep a breath on each side, because loudness alone can miss a soft word.
+            let breath = quiet.start == selection.start ? max(lead, .milliseconds(250)) : .milliseconds(250)
             let cut = MediaRange(start: quiet.start == selection.start ? quiet.start : quiet.start + .milliseconds(250),
-                                 end: quiet.end == selection.end ? quiet.end : quiet.end - .milliseconds(250))
+                                 end: quiet.end == selection.end ? quiet.end : quiet.end - breath)
+            guard cut.isValid else { return }
             if cut.start > cursor { result.append((MediaRange(start: cursor, end: cut.start), false)) }
             result.append((cut, true))
             cursor = cut.end

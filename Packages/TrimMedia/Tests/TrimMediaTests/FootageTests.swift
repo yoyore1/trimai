@@ -73,9 +73,9 @@ private struct ScriptedListener: Listening {
         let analyst = FootageAnalyst(listener: ScriptedListener(lines: [("Watch what this does", 1, 2.5), ("And that is the whole trick.", 5, 7)]))
         let project = try await analyst.project(for: job, originals: { home.appendingPathComponent($0.fileName) })
         #expect(project.id == job.id && project.title == "Kitchen")
-        // The quiet part moved, so it stays and gets flagged. The dead air at both ends goes.
+        // The quiet part moved, so it stays and gets flagged. The second before the first line stays, and the dead air at the end goes.
         #expect(project.openReviewItems.count == 1)
-        #expect(project.timeline.duration.seconds < 7 && project.timeline.duration.seconds > 5.5)
+        #expect(project.timeline.duration.seconds < 7.5 && project.timeline.duration.seconds > 6.5)
         let file = try await CutExporter.export(RenderPlan(project: project) { home.appendingPathComponent($0.fileName) },
                                                 to: home.appendingPathComponent(project.exportFileName))
         #expect(file.url.lastPathComponent == "Kitchen-V1-Clean.mp4")

@@ -52,6 +52,19 @@ enum Speech {
     /// Small words that can end a line as well as start one.
     static let endings: Set<String> = ["it", "this", "you", "me", "here", "there", "in", "on", "up", "out"]
 
+    // MARK: Saying hello
+
+    private static let hellos = lines(["hey", "hi", "hello", "yo", "whats up", "sup", "good morning", "good evening", "good afternoon"])
+    private static let audience: Set<String> = ["guys", "everyone", "everybody", "yall", "friends", "folks", "people", "fam", "gang",
+        "team", "besties", "ladies", "all", "there"]
+
+    /// "Hey guys", "hi everyone", "welcome back". A video says this once. On its own, "hey" could be said to anybody.
+    static func isGreeting(_ tokens: [String]) -> Bool {
+        let rest = Array(tokens.drop(while: softWords.contains))
+        if rest.starts(with: ["welcome", "back"]) { return true }
+        return hellos.contains { rest.count > $0.count && rest.starts(with: $0) && audience.contains(rest[$0.count]) }
+    }
+
     // MARK: Giving up on a line
 
     struct Ending {
@@ -108,6 +121,13 @@ enum Speech {
         part.count >= 2 && word.hasPrefix(part) && !isExact(part) && !isExact(word)
     }
 
+    /// "Blam" for the start of "blanket". What's heard of half a word is often another word that starts the same way.
+    static func isBrokenOff(_ part: String, from word: String) -> Bool {
+        if isBeginning(part, of: word) { return true }
+        guard part.count >= 4, word.count >= part.count + 2, !isExact(part), !isExact(word) else { return false }
+        return word.commonPrefix(with: part).count >= part.count - 1
+    }
+
     /// Numbers and "not" change what a sentence says, so close isn't good enough.
     private static func isExact(_ token: String) -> Bool { token.allSatisfy(\.isNumber) || negations.contains(token) }
 
@@ -122,6 +142,9 @@ enum Speech {
         let (onlyA, onlyB) = differences(a, b)
         return saySomethingElse(a, b) || onlyA.count + onlyB.count >= 2
     }
+
+    /// The first has a meaningful word that never comes back.
+    static func hasMore(_ a: [String], than b: [String]) -> Bool { !differences(a, b).0.isEmpty }
 
     private static func differences(_ a: [String], _ b: [String]) -> ([String], [String]) {
         func only(_ x: [String], _ y: [String]) -> [String] {

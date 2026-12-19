@@ -235,10 +235,17 @@ struct TakeFinder {
         if let before, before == beforeNext { return nil }
         // Nor does this stretch end with the first words of the next try: "You only need two. Let me start over. You, only need two."
         if run.count > 1, keys[last].count <= start.early, keys[last] == early[(start.early - keys[last].count)..<start.early].map(\.key) { return nil }
-        if pairs.last?.early != spoken - 1, end < late.count, Speech.isBeginning(early[spoken - 1].token, of: late[end].token) {
-            // The last word was broken off too.
-            pairs.append((spoken - 1, end))
-            end += 1
+        var stopsMidWord = false
+        if pairs.last?.early != spoken - 1, end < late.count {
+            let (word, whole) = (early[spoken - 1].token, late[end].token)
+            // Silence after most of a line, with no full stop, says the last word was never finished.
+            stopsMidWord = stumble == 0 && pairs.count >= 4 && !phrases[last].endsSentence && phrases[last + 1].followsLongPause
+                && Speech.isBrokenOff(word, from: whole)
+            if stopsMidWord || Speech.isBeginning(word, of: whole) {
+                // The last word was broken off too.
+                pairs.append((spoken - 1, end))
+                end += 1
+            }
         }
         let matched = Set(pairs.map(\.early))
         let counted = (0..<spoken).filter { matched.contains($0) || !isMutter[early[$0].phrase] }
@@ -261,7 +268,7 @@ struct TakeFinder {
         let lastLate = late[end - 1].phrase
         let stopsThere = end == late.count || late[end].phrase != lastLate
         let finishes = stopsThere && (finishesLine(lastLate, from: next) || goOnAlike(last, lastLate) || !(lastLate + 1..<phrases.count).contains(where: isOpen))
-        let isBroken = gaveUp || !finishes && (stumble > 0 || !finishesLine(last))
+        let isBroken = gaveUp || stopsMidWord || !finishes && (stumble > 0 || !finishesLine(last))
 
         if isBroken {
             let share = Double(pairs.count) / Double(counted.count)
@@ -464,6 +471,7 @@ struct TakeFinder {
     /// "One more time" followed by a different first line means two openings for the same video.
     private mutating func findOpenings() {
         guard let first = phrases.indices.first(where: { verdicts[$0] == .keep }) else { return }
+        if findSecondGreeting(after: first) { return }
         let cues = phrases.indices.filter { index in
             let core = Self.core(tokens[index])
             return index > first && verdicts[index] == .cue && !muttered.contains(index)
@@ -503,6 +511,57 @@ struct TakeFinder {
         (pieces[first], pieces[next]) = (hook, other)
         // Keep the opening that still has its own lines, so nothing disappears without the creator choosing it.
         groups.append(Group(takes: [first, next], chosen: unique.isEmpty ? next : first, needsReview: true, isOpening: true))
+    }
+
+    /// More words than this before the second greeting could be the video itself.
+    private static let longestFailedOpening = 25
+
+    /// A video says hello once. "Hey guys" again after a pause means it started over, whatever comes next. Everything before that is
+    /// one try, kept as another opening so nothing is lost.
+    private mutating func findSecondGreeting(after first: Int) -> Bool {
+        guard greets(first) else { return false }
+        var tries: [[Int]] = []
+        var start = first
+        for next in (first + 1)..<max(first + 1, phrases.count) where verdicts[next] == .keep && phrases[next].followsLongPause && greets(next) {
+            guard phrases[next].clip == phrases[first].clip else { break }
+            let said = (start..<next).filter { verdicts[$0] == .keep }
+            if said.reduce(0, { $0 + tokens[$1].count }) > Self.longestFailedOpening { break }
+            tries.append(said)
+            start = next
+        }
+        guard !tries.isEmpty else { return false }
+
+        // The failed tries leave as a whole, so none of their lines can stand in for one that was said again later.
+        let failed = Set(tries.joined())
+        for index in groups.indices.reversed() {
+            let takes = groups[index].takes, left = takes.filter { $0 != start && failed.isDisjoint(with: pieces[$0] ?? [$0]) }
+            guard left.count < takes.count else { continue }
+            let isOver = left.count < 2
+            for take in isOver ? takes : takes.filter({ !left.contains($0) }) {
+                for phrase in pieces[take] ?? [take] { (pieces[phrase], attached[phrase]) = (nil, nil) }
+            }
+            if isOver {
+                groups.remove(at: index)
+            } else {
+                groups[index].takes = left
+                if !left.contains(groups[index].chosen) { groups[index].chosen = left[left.count - 1] }
+            }
+        }
+        for said in tries + [[start]] {
+            pieces[said[0]] = said
+            for phrase in said.dropFirst() { attached[phrase] = said[0] }
+        }
+        let saidAgain = phrases.indices.filter { $0 >= start && verdicts[$0] == .keep }.prefix(Self.longestLine).flatMap { tokens[$0] }
+        groups.append(Group(takes: tries.map { $0[0] } + [start], chosen: start,
+                            needsReview: tries.contains { Speech.hasMore($0.flatMap { tokens[$0] }, than: saidAgain) }, isOpening: true))
+        return true
+    }
+
+    /// "Hey" and "guys" can have a breath between them.
+    private func greets(_ index: Int) -> Bool {
+        let next = index + 1
+        let isSplit = tokens[index].count < 3 && next < phrases.count && !phrases[next].followsLongPause && phrases[next].clip == phrases[index].clip
+        return Speech.isGreeting(tokens[index] + (isSplit ? tokens[next] : []))
     }
 
     static func commonLength<Word: Equatable>(_ a: [Word], _ b: [Word]) -> Int {
