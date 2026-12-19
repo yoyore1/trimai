@@ -9,6 +9,7 @@
 #   scripts/check.sh dark       the same screens in dark mode on the biggest iPhone
 #   scripts/check.sh small      on the smallest iPhone, with Reduce Motion on
 #   scripts/check.sh large      with large text
+#   scripts/check.sh old        the same on the oldest Xcode the app supports, 16.2
 #   scripts/check.sh payments   buying, trials and minutes against a pretend App Store. Set aside for now, and still
 #                               failing, so nothing else runs it. See PROGRESS.md
 #
@@ -160,6 +161,19 @@ dark() { look "iPhone 17 Pro Max" Dark large dark NO; }
 small() { look "iPhone SE (3rd generation)" Small large light YES; }
 large() { look "iPhone 17" Large accessibility-large light NO; }
 
+# Some Macs can't have the newest Xcode. The app has to build and run on the oldest one it supports, which has no
+# iOS 26 toolkit, so Apple's newer recognisers are left out and every iPhone's own one does the listening.
+old() {
+  local version; version="$(xcodebuild -version 2>/dev/null | head -1 | sed 's/[^0-9.]//g')"
+  say "Xcode $version"
+  case "$version" in
+    16.*) ;;
+    *) echo "FAILED: this needs Xcode 16, not $version. Try: sudo xcode-select -s /Applications/Xcode_16.2.app"; failed=1; return ;;
+  esac
+  packages
+  TRIM_SIMULATOR="${TRIM_SIMULATOR:-iPhone 16}" app
+}
+
 release() {
   say "Release build"
   # With the clip here, this also proves that it's left out.
@@ -179,8 +193,8 @@ release() {
 }
 
 case "${1:-all}" in
-  packages|app|screens|release|dark|small|large|payments) "$1" ;;
+  packages|app|screens|release|dark|small|large|old|payments) "$1" ;;
   all) packages; app; screens; release ;;
-  *) echo "Use packages, app, screens, release, dark, small, large or payments."; exit 2 ;;
+  *) echo "Use packages, app, screens, release, dark, small, large, old or payments."; exit 2 ;;
 esac
 exit $failed

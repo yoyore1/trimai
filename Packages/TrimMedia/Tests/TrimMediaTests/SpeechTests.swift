@@ -1,4 +1,5 @@
-#if os(macOS)
+// Needs Apple's newer recognisers, so it needs Xcode 26. See Listener.swift.
+#if os(macOS) && compiler(>=6.2)
 import AVFoundation
 import Testing
 @testable import TrimCore

@@ -2,6 +2,10 @@ import AVFoundation
 import Speech
 import TrimCore
 
+// Apple's newer recognisers came with the iOS 26 toolkit, which Xcode 26 brought. Built with an older Xcode they
+// aren't there to call, so the app leaves them out and uses the recogniser every supported iPhone already has.
+// Swift 6.2 is that Xcode's compiler.
+
 public enum ListeningError: Error, Equatable, Sendable {
     /// The creator said no to speech recognition.
     case notAllowed
@@ -31,8 +35,12 @@ public struct DeviceListener: Listening {
 
     public init() {
         self.init(newer: { recording, locale in
+            #if compiler(>=6.2)
             guard #available(iOS 26, macOS 26, *) else { return nil }
             return try await NewerListener().words(in: recording, locale: locale)
+            #else
+            return nil
+            #endif
         }, older: { recording, locale in try await OlderListener().words(in: recording, locale: locale) })
     }
 
@@ -42,7 +50,9 @@ public struct DeviceListener: Listening {
     }
 
     public func prepare(for locale: Locale, onDownload: @Sendable () async -> Void) async {
+        #if compiler(>=6.2)
         if #available(iOS 26, macOS 26, *) { await NewerListener().prepare(for: locale, onDownload: onDownload) }
+        #endif
     }
 
     public func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
@@ -64,10 +74,12 @@ public struct DeviceListener: Listening {
     /// The languages this phone can read by itself, or could after a download from Apple.
     public static func languages() async -> [Locale] {
         var found = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition ?? false }
+        #if compiler(>=6.2)
         if #available(iOS 26, macOS 26, *) {
             if SpeechTranscriber.isAvailable { found.formUnion(await SpeechTranscriber.supportedLocales) }
             found.formUnion(await DictationTranscriber.supportedLocales)
         }
+        #endif
         var seen: Set<String> = []
         return found.filter { seen.insert($0.identifier(.bcp47)).inserted }.sorted { $0.identifier < $1.identifier }
     }
@@ -90,6 +102,7 @@ enum LanguageMatch {
     }
 }
 
+#if compiler(>=6.2)
 /// Apple's newer recognisers, which are built for long recordings.
 @available(iOS 26, macOS 26, *)
 struct NewerListener {
@@ -175,6 +188,7 @@ struct NewerListener {
         }
     }
 }
+#endif
 
 enum WordTiming {
     static func share(_ parts: [String], start: Double, end: Double, confidence: Double?) -> [HeardWord] {

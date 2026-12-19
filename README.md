@@ -4,7 +4,7 @@ A native iPhone app that makes a first cut from raw creator footage and lets the
 
 ## Run it
 
-You need a Mac with Xcode 26 or newer.
+You need a Mac with Xcode 16.2 or newer. Xcode 26 is needed only to send the app to the App Store, and for Apple’s newer speech recognition. On an older Xcode the app uses the recogniser every supported iPhone has.
 
 1. Put the private `TrimAI-Claude` folder inside this one if you have it. Git ignores it.
 2. Run `scripts/setup-sample.sh`. It puts the sample clip in place, or draws a plain stand-in without that folder.

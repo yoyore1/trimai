@@ -14,11 +14,15 @@ if [ -z "$version" ]; then
   echo "If it is installed, run this and try again:  sudo xcode-select -s /Applications/Xcode.app"
   exit 1
 fi
-if [ "${version%%.*}" -lt 26 ] 2>/dev/null; then
-  echo "This Mac has Xcode $version. TrimAI needs Xcode 26 or newer, which is free in the App Store."
+major="${version%%.*}"; minor="${version#*.}"; minor="${minor%%.*}"
+if [ "$major" -lt 16 ] 2>/dev/null || { [ "$major" -eq 16 ] && [ "${minor:-0}" -lt 2 ] 2>/dev/null; }; then
+  echo "This Mac has Xcode $version. TrimAI needs Xcode 16.2 or newer, which is free in the App Store."
   exit 1
 fi
 echo "Found Xcode $version."
+if [ "$major" -lt 26 ] 2>/dev/null; then
+  echo "Xcode 26 would add Apple's newer speech recognition. Without it the app uses the one every iPhone has."
+fi
 
 # The sample clip. Without it the app still runs, with an empty Studio.
 if [ ! -f Fixtures/SweetCoffee/raw0.mp4 ]; then
