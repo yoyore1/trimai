@@ -243,7 +243,7 @@ private struct ToolLabel: View {
                 .overlay(alignment: .topTrailing) {
                     if hasDot { Circle().fill(Palette.apricot).frame(width: 8, height: 8).offset(x: 6, y: -2) }
                 }
-            Text(title).trimType(.captionBold).lineLimit(1).minimumScaleFactor(0.75)
+            Text(title).trimType(.captionBold).lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 4)
         }
         .foregroundStyle(colour).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
     }

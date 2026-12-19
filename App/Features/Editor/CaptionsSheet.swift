@@ -47,7 +47,7 @@ struct CaptionsSheet: View {
         LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(lines, id: \.range.start) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(TimeText.clock(line.range.start)).trimType(.caption).foregroundStyle(Palette.dim).monospacedDigit().frame(width: 38, alignment: .leading)
+                    Text(TimeText.clock(line.range.start)).trimType(.caption).foregroundStyle(Palette.dim).monospacedDigit().fixedSize().frame(minWidth: 38, alignment: .leading)
                     Flow(spacing: 5) {
                         ForEach(line.words, id: \.id) { word in
                             Button { (text, self.word) = (word.text, word) } label: {

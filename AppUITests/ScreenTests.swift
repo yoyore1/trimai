@@ -226,7 +226,10 @@ final class ScreenTests: XCTestCase {
         phone.tap("add-clip")
         let photo = phone.app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).element(boundBy: 2)
         XCTAssertTrue(photo.waitForExistence(timeout: 30), "The photo library didn’t open")
-        phone.settle(2)
+        // The photos are listed before the picker has finished loading, and a slow Mac takes a while over that.
+        let deadline = Date(timeIntervalSinceNow: 60)
+        while !photo.isHittable, Date() < deadline { phone.settle(1) }
+        phone.settle(1)
         photo.tap()
         phone.find("save-clip", within: 30)
         phone.settle(2)
