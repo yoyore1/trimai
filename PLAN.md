@@ -24,7 +24,7 @@ PROGRESS.md says what each check covered.
 
 ## Needed from the owner
 
-- Credit on the OpenAI account for the line test, and 10 to 20 real videos from different people with what should stay in each.
+- An OpenRouter key with credit for the line test, which covers the Chinese models and GPT, and 10 to 20 real videos from different people with what should stay in each.
 - A raw recording with its sound and mistakes left in. It stays off GitHub.
 - An Apple developer team, to run the app on an iPhone.
 - A privacy policy address, before the App Store.

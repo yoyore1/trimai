@@ -16,7 +16,7 @@ chmod 700 "$home"
 if [ "${1:-}" = key ]; then
     umask 077
     touch "$home/.env"
-    for name in ANTHROPIC_API_KEY OPENAI_API_KEY; do
+    for name in ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
         printf 'Paste your %s and press Return. It stays hidden. Return alone skips it: ' "$name"
         IFS= read -rs value
         echo

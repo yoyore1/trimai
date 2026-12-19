@@ -52,7 +52,7 @@ The first run was on 19 December 2026, with Claude models only and no real video
 - Three of the made-up videos can't be cut right by anyone, because of where the lines are split.
 - Opus came out the same, right or wrong, both times on 132 of 136 videos.
 - Low effort was worse for every model. Sonnet 5.5 was worse than Haiku on the 60 videos it got, so it wasn't taken further.
-- Claude wrote the written videos and the instructions, and the test videos are short. That may flatter Claude. GPT models are ready to run but haven't been asked, because that account has no credit yet. Real videos decide.
+- Claude wrote the written videos and the instructions, and the test videos are short. That may flatter Claude. GPT and 11 Chinese models are ready to run through OpenRouter (`--models deepseek/deepseek-v4.1-flash-1214` and so on) but haven't been asked yet. Real videos decide.
 
 ## What has been proven
 
