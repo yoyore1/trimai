@@ -18,11 +18,19 @@
 - A take said with pauses in it is shown, swapped, moved and explained as one line.
 - A line that is said again word for word and then carries on replaces the first try, however short the pause, when it has five words or more. Four are enough when the first try sounded like a question. Shorter ones can be for effect: "I love this one. I love this one so much."
 - Muttering such as "wait" goes only when the line before it is said again afterwards. The same words in an ordinary sentence stay.
-- An AI model may pick which lines stay, and nothing else. Its answer is a list of line numbers. One that names a line that doesn't exist, or leaves nothing in, is thrown away and our own rules make the cut.
+- For a first cut, an AI model may pick which lines stay, and nothing else. Its answer is a list of line numbers. One that names a line that doesn't exist, or leaves nothing in, is thrown away and our own rules make the cut.
 - A pause is measured from the last sound to the next one, and the pace sets that total: shorter in the middle of a sentence, longer after a full stop. It is never longer than it was filmed. One the creator kept plays in full.
 - A breath belongs to the line it was taken for. When the room is too loud to tell, lines keep wider edges instead.
 - Sound and picture always cut at the same moment. Letting one run over the other suits extra shots, but with one person talking to the camera the lips stop matching.
 - The cutting thresholds are starting points. They were tuned on invented shoots and need calibrating on real footage.
+
+- Tapping the strip picks up a part. It used to play the join, but an editor is for changing things, and the play button is right above it.
+- Splitting never changes the recording, only how the cut names its parts. Both halves of a quiet moment count as one thing to check.
+- Text and clips hold on to a moment in the recording, not a time in the video. They move with it, and hide when it's cut.
+- An added clip is silent and the voice carries on. It covers the picture only.
+- A cleaned voice is a separate copy made on the phone, lined up with the recording to the sample. It can be thrown away and made again.
+- New videos start with the voice cleaned up, because most people film in noisy rooms. Older projects keep the sound they had.
+- No effects, stickers, transitions or music library. The owner wants the editor simple.
 
 ## Brief
 
@@ -31,8 +39,10 @@
 
 ## Ask Pip
 
-- Pip follows a set of everyday commands on the phone. It is not an AI model.
-- It asks when two things fit, shows every change before applying it, and never picks a line to drop by itself.
+- Pip follows a set of everyday commands on the phone. In the owner's test build, an AI model answers what the phone isn't sure about. It can only use edits the app already has, and only on lines that are in the cut.
+- The phone's own Pip asks when two things fit, and never picks a line to drop by itself. The online one may pick lines, because that's what "less rambling" asks for, so every line is listed and can be kept.
+- Every change is shown before it's applied. Protected lines are never cut, and the first line only goes when someone asks.
+- Choosing between filmed openings always stays on the phone, because the online Pip only sees the lines in the cut.
 
 ## Media
 

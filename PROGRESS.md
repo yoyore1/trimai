@@ -70,7 +70,7 @@ The first runs were on 19 December 2026, with made-up and written videos only, n
 
 **In the owner's test build.** GPT-6.2 Sol can now pick the lines in the app itself, on the owner's own iPhone only. The iPhone still listens, and our code still cuts the pauses, trims the start and makes the video. Only the words are sent. Without a usable answer in 10 seconds, our own rules make the cut as before.
 
-- Preferences has a "Pick lines online" switch under "Test build". It shows only when the app holds a key, which `scripts/install-newer.sh` adds on the owner's Mac. "Copy test report" says which lines were left out, how long it took, or why our rules did it instead.
+- Preferences has a "Smarter Pip" switch (first called "Pick lines online") under "Test build". It shows only when the app holds a key, which `scripts/install-newer.sh` adds on the owner's Mac. "Copy test report" says which lines were left out, how long it took, or why our rules did it instead.
 - A line the model isn't sure about stays in, and the app asks about it: "Does this line belong?"
 - Takes can still be swapped when the model keeps one whole take of a line. Otherwise what it left out can be put back in Cuts.
 - Proven on a Mac: the model's saved answers for the 100 made-up videos, put through the app's cutting code, give the same 188 of 200, and the cut always holds exactly the lines that were picked. The app's own request got a right answer in 1.2 seconds. A wrong key, a timeout and no connection all fall back to our rules.
@@ -78,7 +78,7 @@ The first runs were on 19 December 2026, with made-up and written videos only, n
 
 ## Could a model understand Ask Pip requests?
 
-Pip knows a set of commands today. On 19 December GPT-6.2 Sol got 40 everyday requests, such as "bro im yapping too much", on five made-up videos, twice each. It could only answer with edits the app already has. `scripts/pip-test` holds the requests and the right answers, which were written before it was asked. Nothing in the app uses this yet.
+Pip knows a set of commands today. On 19 December GPT-6.2 Sol got 40 everyday requests, such as "bro im yapping too much", on five made-up videos, twice each. It could only answer with edits the app already has. `scripts/pip-test` holds the requests and the right answers, which were written before it was asked.
 
 | Kind of request | Right |
 | --- | --- |
@@ -96,6 +96,31 @@ Pip knows a set of commands today. On 19 December GPT-6.2 Sol got 40 everyday re
 - The rest can be argued about. It made sensible edits for "make it better" and "make it go viral" where the answer key wanted a question, said a start was already strong enough, and cut "so yeah that's everything I know so far".
 - It never asked a question, not once in 80. The app can't count on it to, so every change needs to be shown before it happens.
 - The same person wrote the videos, the instructions and the answers, so real requests on real videos will be harder.
+
+**Third round, 19 December, with a new rule.** "Keep line 1 unless the person asks to lose it" was added to the instructions. Asked once each, 35 of the 40 were right, and the opening line survived the 15-second request. The other five can be argued about.
+
+**In the owner's test build.** Ask Pip now uses it, under the same switch and key as picking lines. The switch is called "Smarter Pip".
+
+- Four buttons: Punchier, Less rambling, Shorter, Stronger start. Anything can also be typed or said.
+- Requests the phone is sure about stay on the phone. The rest go online: the request and the words, never the video.
+- Pip shows the exact lines it would cut, with a tick on each that can be taken off, and plays the result before anything changes. One undo takes it all back.
+- Without internet Pip says so, and simple requests still work.
+
+## A fuller editor
+
+Built on 19 December, at the owner's request. Every one of these can be undone, and the player and the saved file draw them from the same plan.
+
+- **The strip.** Tap a part to pick it up, then trim, split, delete, zoom, change its speed or move it. Its ends can be dragged. Redo is always on screen.
+- **Words.** Everything that was said, as a list. A tap cuts a sentence or brings it back.
+- **Sound.** One switch cleans up the voice and evens it out, and a slider goes from 0 to 200%. New videos start with the switch on. Older projects keep their sound.
+- **Text.** A title or an offer, with three looks, places and sizes, and a start and length.
+- **Clips.** A photo or a silent clip covers the picture while the voice carries on.
+- **Speed.** From half to double, for the whole video or one part. Voices keep their pitch.
+- **Captions.** Three more styles: Bold, Marker and One word. A line no longer ends with one word left alone on the next.
+
+The voice cleaner was measured on the owner's own recordings, on the Mac: the loud and quiet parts ended up about half as far apart in most, and the voice stood 4 to 14 dB further above the room. Nothing moved in time and nothing got loud enough to crackle.
+
+**Not proven.** How the cleaned voice sounds to a person, adding a real photo or clip from Photos, and all of this on a real iPhone.
 
 ## Pauses that flow
 
@@ -162,7 +187,7 @@ The pretend App Store never loads its product on GitHub's Macs (`SKInternalError
 ## Known limits
 
 - Minutes are counted on the phone. They don't follow someone to a second iPhone without a server.
-- Pip follows a set of commands. It isn't an AI model.
+- Pip follows a set of commands. Only the owner's test build can ask an AI model.
 - Work pauses when the app leaves the screen.
 - On iOS 26 the first video takes longer, because the iPhone downloads Apple's speech files once.
 - The price and minutes in Git are stand-ins. Real minutes go in `Config/Signing.local.xcconfig`, and the real price comes from App Store Connect.
