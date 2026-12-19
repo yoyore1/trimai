@@ -1,8 +1,26 @@
 # Progress
 
-Last updated 18 December 2026. Read this first, then PLAN.md and DECISIONS.md.
+Last updated 19 December 2026. Read this first, then PLAN.md and DECISIONS.md.
 
 M0 to M4 are built, and the app is ready to try on a Mac simulator or an iPhone. README.md has the steps. Payments are the exception: the screens and the code exist, but their tests fail, and the owner asked to leave them for now. M5 and M6 haven't been started, also on the owner's instruction.
+
+## The first real video, 19 December 2026
+
+The owner cut a video on a real iPhone, from a build made with Xcode 16.2. The cut was wrong: nine tiny cuts in its first three seconds, then twelve seconds left untouched. Saving it also failed its check.
+
+**Why.** That build can only use the older speech recogniser, and this was the first time it ran for real, because GitHub's Macs can't use it. While it listens it sends guesses whose times mean nothing. The app took every guess for speech, so the same words piled up at the start of the clip and were cut as repeats.
+
+**What changed.**
+
+- The app finds each stretch of talking from the sound, gives the recogniser one stretch at a time, and keeps only the answers it has settled. Guesses never become words.
+- Words whose times can't be true are thrown out. The clip is then cut on its silences alone, and the app says so.
+- A test build has "Copy test report" in a project's menu: what the phone heard, what was cut, and what the last save measured. A failed save also names the check it failed. Neither is in the version people would get.
+
+**Proven.** The engine half: 130 tests on a PC, including the exact failure.
+
+**Not proven.** None of the iPhone half had been compiled when it was pushed, and none of it has run on an iPhone. Why the save failed is still unknown. The report will say.
+
+**Next, on a Mac.** Pull, build to the iPhone, add the same video again, and copy the test report from the project's menu. Fix what the build and the report show. Still to write: tests in `TrimMedia` for the older recogniser's path.
 
 ## What has been proven
 

@@ -73,6 +73,13 @@
 - Where the references disagree, a restored line survives a hook swap, as the written brief says. So do the titles of the four demonstrations.
 - Review cuts lists every moment with its picture, where the prototype shows four fixed rows. Anything Pip left out has to be findable.
 
+## Listening
+
+- The older recogniser hears one stretch of talking at a time, and only its settled answers become words. Its guesses carry times that mean nothing, and after a pause it can forget what came before. Apple's forums describe both: [times](https://developer.apple.com/forums/thread/785389), [forgetting](https://developer.apple.com/forums/thread/731761).
+- Words it forgot without settling are kept and placed where the sound is. Words with no sound to belong to are left out.
+- When word times can't be true, the clip is cut on its silences alone. A wrong transcript must never chop up a clip.
+- Test builds keep notes about the last clip they read or saved, and can copy them as a report. The notes hold what was said, so they stay on the phone until the tester copies them, and release builds keep none.
+
 ## Xcode
 
 - The app builds on Xcode 16.2 as well as 26, because not every Mac can have the newest one. Apple's newer speech recognisers only exist in Xcode 26, so an older Xcode leaves them out and every iPhone's own recogniser listens instead. Most people's iPhones use that one anyway.

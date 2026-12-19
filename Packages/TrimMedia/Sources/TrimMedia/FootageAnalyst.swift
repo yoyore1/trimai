@@ -11,6 +11,8 @@ public struct FootageAnalyst: Sendable {
 
     public func project(for job: ProcessingJob, originals: @Sendable (SourceAsset) -> URL, locale: Locale = .current,
                         onStage: @Sendable (Stage) async -> Void = { _ in }) async throws -> ProjectDocument {
+        TestNotes.clear()
+        TestNotes.add("Reading “\(job.title)”, \(job.clips.count) clip(s)")
         var evidence: [ClipEvidence] = []
         for clip in job.clips { evidence.append(try await self.evidence(for: clip, url: originals(clip.asset), locale, onStage)) }
         await onStage(.cutting)
@@ -35,13 +37,20 @@ public struct FootageAnalyst: Sendable {
     private func evidence(for clip: JobClip, url: URL, _ locale: Locale,
                           _ onStage: @Sendable (Stage) async -> Void) async throws -> ClipEvidence {
         guard FileManager.default.fileExists(atPath: url.path) else { throw ImportError.missing }
+        let length = String(format: "%.2f", clip.selection.duration.seconds)
+        let sound = clip.asset.hasAudio ? "with sound" : "no sound"
+        TestNotes.add("Clip \(clip.asset.id): \(length) s, \(sound)")
         guard clip.asset.hasAudio else {
             return ClipEvidence(asset: clip.asset, selection: clip.selection, words: [], marks: clip.marks)
         }
         await listener.prepare(for: locale) { await onStage(.downloading) }
         await onStage(.listening)
         let loudness = try await SoundReader.loudness(of: url)
+        let began = Date()
         let words = try await words(in: url, selection: clip.selection, loudness: loudness, locale)
+        let took = String(format: "%.1f", Date().timeIntervalSince(began))
+        let found = words.map { "\($0.count) words" } ?? "no words it could use"
+        TestNotes.add("  Listening took \(took) s and found \(found)")
         guard let words else {
             return ClipEvidence(asset: clip.asset, selection: clip.selection, words: nil, loudness: loudness, marks: clip.marks)
         }
@@ -65,7 +74,15 @@ public struct FootageAnalyst: Sendable {
                     HeardWord(text: word.text, range: MediaRange(start: part.start + word.range.start, end: part.start + word.range.end),
                               confidence: word.confidence)
                 }
-            } catch let error as ListeningError where error != .needsDownload { return nil }
+            } catch let error as ListeningError where error != .needsDownload {
+                TestNotes.add("  Words couldn't be read (\(error)), so only long silences are cut")
+                return nil
+            }
+        }
+        // Times that can't be true would chop the clip into pieces. Cutting only its silences is the honest fallback.
+        guard words.hasBelievableTiming else {
+            TestNotes.add("  The times of these \(words.count) words can't be true, so only long silences are cut")
+            return nil
         }
         return words
     }

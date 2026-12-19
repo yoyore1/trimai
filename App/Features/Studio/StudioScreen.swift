@@ -343,6 +343,13 @@ private struct ProjectMenu: ViewModifier {
         Button("Rename", systemImage: "pencil") { (title, isRenaming) = (project.title, true) }
         Button("Duplicate", systemImage: "plus.square.on.square") { app.duplicate(project.id) }
         if !project.exports.isEmpty { Button("Saved versions", systemImage: "film.stack") { app.sheet = .versions(project.id) } }
+        #if DEBUG
+        // For whoever is testing on a real iPhone. See TestReport.
+        Button("Copy test report", systemImage: "doc.on.clipboard") {
+            UIPasteboard.general.string = TestReport.text(for: project)
+            app.say("Test report copied")
+        }
+        #endif
         Button("Delete", systemImage: "trash", role: .destructive) { app.delete(project.id) }
     }
 }

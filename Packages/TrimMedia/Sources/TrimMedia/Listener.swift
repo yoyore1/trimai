@@ -58,9 +58,13 @@ public struct DeviceListener: Listening {
     public func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
         var problem: Error?
         do {
-            if let words = try await newer(recording, locale) { return words }
+            if let words = try await newer(recording, locale) {
+                TestNotes.add("  Newer recogniser: \(words.count) words")
+                return words
+            }
         } catch {
             try Task.checkCancellation()
+            TestNotes.add("  Newer recogniser failed (\(error)), so the older one is used")
             problem = error
         }
         // Without a connection the newer one may be missing its files, while the older one already has its own.
@@ -192,26 +196,67 @@ struct NewerListener {
 
 enum WordTiming {
     static func share(_ parts: [String], start: Double, end: Double, confidence: Double?) -> [HeardWord] {
-        let total = Double(parts.reduce(0) { $0 + $1.count })
-        guard total > 0 else { return [] }
-        var cursor = start
-        return parts.map { part in
-            let next = cursor + (end - start) * Double(part.count) / total
-            defer { cursor = next }
-            return HeardWord(text: part, range: MediaRange(start: MediaTime(rounding: cursor), end: MediaTime(rounding: next)),
-                             confidence: confidence)
-        }
+        HeardWord.sharing(parts, start: start, end: end, confidence: confidence)
     }
 }
 
-/// The recogniser every supported iPhone has. Short recordings suit it best, so callers pass it one stretch at a time.
+/// The recogniser every supported iPhone has. It was made for dictating a sentence: while it listens it sends guesses whose
+/// times mean nothing, after a pause it can forget what came before, and it only times words properly in an answer it has
+/// settled. So it hears one stretch of talking at a time, and only what it settled becomes words.
 struct OlderListener {
+    /// Hears one short recording. Tests put something else here, because the real one needs a person to allow it.
+    var hear: @Sendable (URL, Locale) async throws -> HeardCollector = { try await OlderListener.recognise($0, $1) }
+
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
+        guard let loudness = try await SoundReader.loudness(of: recording) else { return [] }
+        let length = MediaTime(rounding: Double(loudness.decibels.count) * loudness.step.seconds)
+        let found = SpeechSpans.find(in: loudness)
+        let spans = found ?? SpeechSpans.pieces(of: length, loudness: loudness)
+        let room = found == nil ? " (the room is too loud to find the pauses)" : ""
+        TestNotes.add("  Older recogniser: \(Self.clock(length.seconds)) s of sound, \(spans.count) stretches of talking\(room)")
+
+        var words: [HeardWord] = []
+        var (unheard, total) = (0.0, 0.0)
+        for span in spans {
+            try Task.checkCancellation()
+            let part = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).caf")
+            defer { try? FileManager.default.removeItem(at: part) }
+            try await SoundReader.extract(recording, range: span, to: part)
+            total += span.duration.seconds
+            let place = "    \(Self.clock(span.start.seconds))–\(Self.clock(span.end.seconds))"
+            do {
+                let collector = try await hear(part, locale)
+                let heard = collector.words(length: span.duration.seconds, talking: loudness.talking(in: span))
+                let placed = heard.words.map { word in
+                    HeardWord(text: word.text, range: MediaRange(start: span.start + word.range.start, end: span.start + word.range.end),
+                              confidence: word.confidence)
+                }
+                words += placed
+                let said = placed.map { "\($0.text)@\(Self.clock($0.range.start.seconds))" }.joined(separator: " ")
+                let counts = "\(collector.updates) answers, \(collector.settled) settled, \(collector.restarts) restarts"
+                TestNotes.add("\(place): \(counts), \(heard.estimated) placed by sound, \(heard.dropped) left out → \(said)")
+            } catch ListeningError.failed {
+                // One stretch that can't be read isn't a reason to give up on the rest.
+                unheard += span.duration.seconds
+                TestNotes.add("\(place): couldn't be read")
+            }
+        }
+        try Task.checkCancellation()
+        // When much of the talking couldn't be read, the words that were are no basis for a cut.
+        if unheard > total * 0.25 { throw ListeningError.failed }
+        return words
+    }
+
+    private static func clock(_ seconds: Double) -> String { String(format: "%.2f", seconds) }
+
+    static func recognise(_ recording: URL, _ locale: Locale) async throws -> HeardCollector {
         guard await SpeechPermission.request() else { throw ListeningError.notAllowed }
         guard let recogniser = LanguageMatch.recogniser(for: locale), recogniser.isAvailable, recogniser.supportsOnDeviceRecognition
         else { throw ListeningError.languageUnavailable }
         let request = SFSpeechURLRecognitionRequest(url: recording)
         request.requiresOnDeviceRecognition = true
+        // Its guesses are never used as words, but they show when it has started over, so they are still asked for.
+        request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.taskHint = .dictation
         let session = Session()
@@ -222,55 +267,72 @@ struct OlderListener {
         } onCancel: { session.cancel() }
     }
 
-    /// After a pause the recogniser can start its transcript again, so each stretch is collected as it goes by.
     private final class Session: @unchecked Sendable {
         private let lock = NSLock()
-        private var finished: [HeardWord] = []
-        private var current: [HeardWord] = []
-        private var continuation: CheckedContinuation<[HeardWord], Error>?
+        private var collector = HeardCollector()
+        private var continuation: CheckedContinuation<HeardCollector, Error>?
         private var task: SFSpeechRecognitionTask?
+        private var isCancelled = false
 
         func start(_ recogniser: SFSpeechRecognizer, _ request: SFSpeechRecognitionRequest,
-                   _ continuation: CheckedContinuation<[HeardWord], Error>) {
-            lock.withLock { self.continuation = continuation }
+                   _ continuation: CheckedContinuation<HeardCollector, Error>) {
+            let wasCancelled = lock.withLock { () -> Bool in
+                self.continuation = continuation
+                return isCancelled
+            }
+            // Cancelled before it began, so there is nothing to stop and nothing to wait for.
+            if wasCancelled { return finish(CancellationError()) }
             let task = recogniser.recognitionTask(with: request) { [self] result, error in
-                if let result { collect(result.bestTranscription.segments) }
+                if let result { take(result) }
                 if result?.isFinal == true { finish(nil) } else if let error { finish(error) }
             }
             lock.withLock { self.task = task }
+            // It has been known to go quiet and never answer. Whatever it settled by then is kept.
+            DispatchQueue.global().asyncAfter(deadline: .now() + Self.patience) { [self] in
+                let task = lock.withLock { self.task }
+                task?.cancel()
+                finish(nil)
+            }
         }
 
         func cancel() {
-            lock.withLock { task }?.cancel()
+            let task = lock.withLock { () -> SFSpeechRecognitionTask? in
+                isCancelled = true
+                return self.task
+            }
+            task?.cancel()
             finish(CancellationError())
         }
 
-        private func collect(_ segments: [SFTranscriptionSegment]) {
-            let words = segments.map { segment in
-                HeardWord(text: segment.substring, range: MediaRange(start: MediaTime(rounding: segment.timestamp),
-                                                                     end: MediaTime(rounding: segment.timestamp + max(segment.duration, 0.02))),
-                          confidence: segment.confidence > 0 ? Double(segment.confidence) : nil)
+        private func take(_ result: SFSpeechRecognitionResult) {
+            let pieces = result.bestTranscription.segments.map { segment in
+                HeardUpdate.Piece(text: segment.substring, start: segment.timestamp, length: segment.duration,
+                                  confidence: segment.confidence > 0 ? Double(segment.confidence) : nil)
             }
-            lock.withLock {
-                guard let first = words.first else { return }
-                if let last = current.last, first.range.start >= last.range.start { finished += current }
-                current = words
-            }
+            // An answer is settled when it's the last one, or when it comes with the measurements the recogniser only makes
+            // once it has finished a stretch.
+            let isSettled = result.isFinal || result.speechRecognitionMetadata != nil
+            lock.withLock { collector.add(HeardUpdate(pieces: pieces, isSettled: isSettled)) }
         }
 
         private func finish(_ error: Error?) {
-            let (continuation, words) = lock.withLock { () -> (CheckedContinuation<[HeardWord], Error>?, [HeardWord]) in
+            let (continuation, collector) = lock.withLock { () -> (CheckedContinuation<HeardCollector, Error>?, HeardCollector) in
                 defer { self.continuation = nil }
-                return (self.continuation, finished + current)
+                return (self.continuation, self.collector)
             }
+            guard let continuation else { return }
             if error is CancellationError {
-                continuation?.resume(throwing: CancellationError())
-            } else if let error = error as NSError?, words.isEmpty, !Self.meansNobodySpoke(error) {
-                continuation?.resume(throwing: ListeningError.failed)
+                continuation.resume(throwing: CancellationError())
+            } else if let error = error as NSError?, collector.updates == 0, !Self.meansNobodySpoke(error) {
+                TestNotes.add("      the recogniser stopped: \(error.domain) \(error.code)")
+                continuation.resume(throwing: ListeningError.failed)
             } else {
-                continuation?.resume(returning: words)
+                continuation.resume(returning: collector)
             }
         }
+
+        /// Longer than any stretch takes on a slow phone.
+        private static let patience = 90.0
 
         private static func meansNobodySpoke(_ error: NSError) -> Bool {
             error.domain == "kAFAssistantErrorDomain" && (error.code == 1110 || error.code == 203)

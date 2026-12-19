@@ -15,7 +15,7 @@ PROGRESS.md says what each check covered.
 
 ## Next
 
-1. The owner installs the app on an iPhone and cuts a real video.
+1. Get the first cut right on the owner's own video. The first try on a real iPhone went wrong. PROGRESS.md says how, what changed, and what to do next.
 2. Tune the cutting on real recordings. Its thresholds come from invented shoots.
 3. Put the real sample video in, with its manifest, once it's filmed.
 4. Come back to payments: make `scripts/check.sh payments` pass, then try a real purchase in Apple's test environment.

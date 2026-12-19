@@ -22,6 +22,8 @@ public enum CutExporter {
         let folder = destination.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try checkSpace(in: folder, for: plan.duration)
+        let shortest = plan.pieces.map(\.source.duration.seconds).min() ?? 0
+        TestNotes.add("Saving \(plan.pieces.count) pieces, \(Self.exact(plan.duration.seconds)) s in all, the shortest \(Self.exact(shortest)) s")
         let cut = try await CutRenderer.render(plan, captionFont: captionFont)
         let temporary = folder.appendingPathComponent(".\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: temporary) }
@@ -37,7 +39,12 @@ public enum CutExporter {
         try await run(Session(value: session), progress: progress)
 
         try Task.checkCancellation()
-        try await FileInspector.check(temporary, lasts: plan.duration, hasAudio: cut.hasAudio)
+        do {
+            try await FileInspector.check(temporary, lasts: plan.duration, hasAudio: cut.hasAudio)
+        } catch {
+            TestNotes.add("  The file was thrown away: \(error)")
+            throw error
+        }
         if FileManager.default.fileExists(atPath: destination.path) {
             _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
         } else {
@@ -46,6 +53,8 @@ public enum CutExporter {
         progress(1)
         return ExportedFile(url: destination, duration: plan.duration, size: cut.size)
     }
+
+    static func exact(_ seconds: Double) -> String { String(format: "%.3f", seconds) }
 
     private struct Session: @unchecked Sendable { let value: AVAssetExportSession }
 
@@ -86,14 +95,20 @@ public enum FileInspector {
         let audio = try await asset.loadTracks(withMediaType: .audio).first
         guard !hasAudio || audio != nil else { throw fail("The sound is missing") }
 
+        let wanted = CutExporter.exact(expected.seconds)
         let picture = try await timing(of: video, in: asset)
+        TestNotes.add("  Picture: \(picture.count) frames ending at \(CutExporter.exact(picture.end)) s, wanted \(wanted) s, in order: \(picture.isInOrder)")
         guard picture.isInOrder else { throw fail("The frames are out of order") }
         guard abs(picture.end - expected.seconds) < 0.1 else {
-            throw fail("It lasts \(TimeText.clock(picture.end)) instead of \(TimeText.clock(expected))")
+            throw fail("The picture lasts \(CutExporter.exact(picture.end)) s instead of \(wanted) s")
         }
         if hasAudio, let audio {
             let sound = try await timing(of: audio, in: asset)
-            guard sound.isInOrder, abs(sound.end - expected.seconds) < 0.25 else { throw fail("The sound stops early") }
+            TestNotes.add("  Sound: ending at \(CutExporter.exact(sound.end)) s, wanted \(wanted) s, in order: \(sound.isInOrder)")
+            guard sound.isInOrder else { throw fail("The sound is out of order") }
+            guard abs(sound.end - expected.seconds) < 0.25 else {
+                throw fail("The sound lasts \(CutExporter.exact(sound.end)) s instead of \(wanted) s")
+            }
         }
         // Decoding the last frame proves the file isn't cut short.
         let generator = FrameGrabber.generator(asset, maximumSize: CGSize(width: 64, height: 64), tolerance: CMTime(value: 1, timescale: 10))

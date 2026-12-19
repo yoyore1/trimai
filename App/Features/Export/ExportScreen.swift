@@ -136,6 +136,7 @@ struct ExportScreen: View {
             } catch is CancellationError {
                 work = .ready
             } catch {
+                TestNotes.add("Saving failed: \(error)")
                 work = .failed(Self.words(for: error))
             }
         }
@@ -161,9 +162,19 @@ struct ExportScreen: View {
         switch error {
         case ExportError.noSpace: "Your iPhone is out of storage. Free some space and try again."
         case RenderError.missingFootage: "The original clip is missing. Go back and find it, then try again."
-        case ExportError.didNotCheckOut: "The finished file didn’t pass its check, so it wasn’t kept. Your edit is safe. Try again."
-        default: "That video couldn’t be made. Your edit is safe. Try again."
+        case ExportError.didNotCheckOut(let reason):
+            "The finished file didn’t pass its check, so it wasn’t kept. Your edit is safe. Try again." + testDetail(reason)
+        default: "That video couldn’t be made. Your edit is safe. Try again." + testDetail("\(error)")
         }
+    }
+
+    /// A test build says which check it was, so a problem that only shows on a real iPhone can be fixed.
+    private static func testDetail(_ reason: String) -> String {
+        #if DEBUG
+        return " Test build: \(reason)."
+        #else
+        return ""
+        #endif
     }
 }
 

@@ -135,9 +135,11 @@ public enum FirstCutBuilder {
             parts.append(Part(id: id, clip: index, range: range, kind: kind, phrase: phrase, isEdge: isEdge))
         }
 
-        let words = tidy(clip.words ?? [], in: clip.selection)
+        // Times that can't be true are worse than no words at all: cutting on them chops the clip into pieces.
+        let heard = clip.words.flatMap { $0.hasBelievableTiming ? $0 : nil }
+        let words = tidy(heard ?? [], in: clip.selection)
         if words.isEmpty {
-            if clip.words == nil, let loudness = clip.loudness {
+            if heard == nil, let loudness = clip.loudness {
                 for (range, isQuiet) in quietStretches(loudness, in: clip.selection, atLeast: tuning.silenceWithoutWords) {
                     let isEdge = range.start == clip.selection.start || range.end == clip.selection.end
                     add(range, isQuiet ? .silence : .speech, isEdge: isQuiet && isEdge)
