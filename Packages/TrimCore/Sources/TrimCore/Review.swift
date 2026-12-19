@@ -7,6 +7,8 @@ public struct ReviewItem: Hashable, Sendable, Identifiable {
         case quietMoment(SegmentID)
         /// The takes say different things.
         case takes(TakeGroupID)
+        /// A line that stayed in, though it may not belong there.
+        case unsureLine(SegmentID)
         /// A line that was only said alongside a take that isn't in the cut.
         case droppedLine(SegmentID)
         case clippedWord(SegmentID, WordID)
@@ -19,6 +21,7 @@ public struct ReviewItem: Hashable, Sendable, Identifiable {
         switch kind {
         case .quietMoment(let id): "quiet:\(id)"
         case .takes(let id): "takes:\(id)"
+        case .unsureLine(let id): "line:\(id)"
         case .droppedLine(let id): "dropped:\(id)"
         case .clippedWord(_, let id): "word:\(id)"
         case .requirement(let id): "brief:\(id)"
@@ -44,6 +47,9 @@ extension EditState {
             guard edit?.author != .creator, edit?.isProtected != true else { continue }
             if segment.kind == .action, timeline.clip(for: segment.id) != nil {
                 items.append(ReviewItem(kind: .quietMoment(segment.id)))
+            }
+            if edit?.author == .automatic, edit?.choice == .kept, !segment.words.isEmpty, timeline.clip(for: segment.id) != nil {
+                items.append(ReviewItem(kind: .unsureLine(segment.id)))
             }
             if let owner = segment.attachedTo, !segment.words.isEmpty, !chosenTakes.values.contains(owner), !askedFor.contains(segment.id),
                material.take(including: segment.id) == nil, !isSaid(segment, insteadOf: owner, in: material) {

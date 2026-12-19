@@ -57,7 +57,15 @@ The first runs were on 19 December 2026, with made-up and written videos only, n
 - Three of the made-up videos can't be cut right by anyone, because of where the lines are split.
 - Claude and GPT ran at medium effort. Kimi, DeepSeek and Qwen have no medium, so they ran at high, which is part of why they're slower.
 - Left out after 60 videos: Sonnet 5.5 (43 right), Qwen4 35B (50 of 60), GLM 5.4 (52 of 58) and MiMo V2.6 Pro (57 of 59, but one answer took over two minutes).
-- Claude wrote the written videos and the instructions, and the test videos are short. Real videos decide, and nothing has been built into the app.
+- Claude wrote the written videos and the instructions, and the test videos are short. Real videos decide.
+
+**In the owner's test build.** GPT-6.2 Sol can now pick the lines in the app itself, on the owner's own iPhone only. The iPhone still listens, and our code still cuts the pauses, trims the start and makes the video. Only the words are sent. Without a usable answer in 10 seconds, our own rules make the cut as before.
+
+- Preferences has a "Pick lines online" switch under "Test build". It shows only when the app holds a key, which `scripts/install-newer.sh` adds on the owner's Mac. "Copy test report" says which lines were left out, how long it took, or why our rules did it instead.
+- A line the model isn't sure about stays in, and the app asks about it: "Does this line belong?"
+- Takes can still be swapped when the model keeps one whole take of a line. Otherwise what it left out can be put back in Cuts.
+- Proven on a Mac: the model's saved answers for the 100 made-up videos, put through the app's cutting code, give the same 188 of 200, and the cut always holds exactly the lines that were picked. The app's own request got a right answer in 1.2 seconds. A wrong key, a timeout and no connection all fall back to our rules.
+- Not proven: any of it on a real video on the iPhone.
 
 ## What has been proven
 

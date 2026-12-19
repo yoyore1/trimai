@@ -44,6 +44,8 @@ struct TakeFinder {
     private(set) var attached: [Int: Int] = [:]
     /// Every phrase of a take, by its first one. A line said with pauses in it has several.
     private(set) var pieces: [Int: [Int]] = [:]
+    /// Phrases that stay, but that the creator should look at.
+    private(set) var unsure: Set<Int> = []
 
     private let phrases: [Phrase]
     /// What was said, without the ums.
@@ -484,6 +486,45 @@ struct TakeFinder {
         guard said.count > other.count, !Speech.isMuttering(Array(said[other.count...])) else { return false }
         let (a, b) = (other.map(Speech.key), said.prefix(other.count).map(Speech.key))
         return a == b || said.count >= other.count + 2 && Self.commonLength(a, b) * 4 >= a.count * 3
+    }
+
+    // MARK: Someone else's choice
+
+    /// Leaves out exactly these phrases instead of what the rules found. Takes of one line stay side by side, so they can still be
+    /// swapped, as long as the choice keeps one of them whole and nothing has to move.
+    mutating func follow(_ choice: LineChoice) {
+        let (found, members, owners) = (groups, pieces, attached)
+        (groups, pieces, attached) = ([], [:], [:])
+        func isSaid(_ phrase: Int) -> Bool { !tokens[phrase].isEmpty }
+        func isIn(_ phrase: Int) -> Bool { isSaid(phrase) && !choice.leftOut.contains(phrase) }
+        verdicts = phrases.indices.map { !isSaid($0) ? .filler : isIn($0) ? .keep : verdicts[$0] == .cue ? .cue : .falseStart }
+        unsure = choice.toCheck.filter { phrases.indices.contains($0) && isIn($0) }
+        for var group in found {
+            let parts = group.takes.map { take in
+                Set((members[take] ?? [take]) + owners.filter { $0.value == take }.keys).filter(isSaid)
+            }
+            let whole = parts.indices.filter { parts[$0].allSatisfy(isIn) }
+            // The cut puts everything between the first and last piece of a take beside it, so nothing that stays can be in there.
+            func isClear(_ take: Int) -> Bool { !(take...(members[take]?.last ?? take)).contains(where: isIn) }
+            guard whole.count == 1, let index = whole.first,
+                  parts.indices.allSatisfy({ $0 == index || !parts[$0].contains(where: isIn) && isClear(group.takes[$0]) }),
+                  !(group.takes[0]..<group.takes[index]).contains(where: isIn) else { continue }
+            for (take, part) in zip(group.takes, parts) {
+                pieces[take] = members[take]
+                for phrase in part {
+                    verdicts[phrase] = .keep
+                    attached[phrase] = owners[phrase]
+                }
+            }
+            let chosen = group.takes[index]
+            if chosen != group.chosen { group.needsReview = group.takes.contains { $0 != chosen && Speech.differ(line($0), line(chosen)) } }
+            if !unsure.isDisjoint(with: parts[index]) {
+                group.needsReview = true
+                unsure.subtract(parts[index])
+            }
+            group.chosen = chosen
+            groups.append(group)
+        }
     }
 
     // MARK: Alternative openings

@@ -213,9 +213,11 @@ release() {
   [ $code -eq 0 ] || return
   local bundle="$build/release/Build/Products/Release-iphonesimulator/TrimAI.app"
   local found
-  found="$(find "$bundle" \( -iname '*.mp4' -o -iname '*.mov' -o -iname 'manifest.json' -o -iname '*.md' -o -iname '*.pdf' -o -iname '*.storekit' -o -iname '*.p8' \) | sed "s|$bundle/||")"
+  found="$(find "$bundle" \( -iname '*.mp4' -o -iname '*.mov' -o -iname 'manifest.json' -o -iname '*.md' -o -iname '*.pdf' -o -iname '*.storekit' -o -iname '*.p8' -o -iname '*.key' \) | sed "s|$bundle/||")"
   [ -z "$found" ]; result $? "no sample footage or private files in the app${found:+: $found}"
-  ! strings "$bundle/TrimAI" | grep -q "Not built yet"; result $? "no unfinished buttons in the app"
+  # Not grep -q: it stops early, and that would count as "not found".
+  ! strings "$bundle/TrimAI" | grep "Not built yet" >/dev/null; result $? "no unfinished buttons in the app"
+  ! strings "$bundle/TrimAI" | grep "openrouter" >/dev/null; result $? "no test key or online picker in the app"
   du -sh "$bundle" | awk '{print "App size: " $1}'
 }
 

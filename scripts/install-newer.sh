@@ -1,7 +1,9 @@
 #!/bin/bash
 # Puts a build made with the newest Xcode on your iPhone, from a Mac that can't have it.
 # GitHub builds the app after every push, unsigned. This fetches the build of the commit you're on, signs it with this Mac's
-# own certificate and installs it over the one on the phone. Projects stay. Nothing private leaves the Mac.
+# own certificate and installs it over the one on the phone. Projects stay. Nothing private goes to GitHub.
+# When LineTest/.env has an OpenRouter key, it's put into this copy of the app, so your own iPhone can try picking lines online.
+# Never give this copy to anyone else: the key can be read out of it.
 #
 # Needed once: press Run in Xcode with the iPhone plugged in, so that Xcode makes the signing files.
 #
@@ -85,6 +87,12 @@ if choices:
 PYTHON
 )"
 [ -n "$identity" ] || stop "no signing file for this phone. Press Run in Xcode once with the iPhone plugged in, then try again."
+
+rm -f "$app/OnlinePicker.key"
+if key="$(sed -n 's/^OPENROUTER_API_KEY=//p' LineTest/.env 2>/dev/null | tail -1 | tr -d '[:space:]')" && [ -n "$key" ]; then
+  printf '%s' "$key" >"$app/OnlinePicker.key"
+  echo "Added your OpenRouter key to this copy"
+fi
 
 plutil -replace CFBundleIdentifier -string "$bundle" "$app/Info.plist"
 cp "$work/profile" "$app/embedded.mobileprovision"

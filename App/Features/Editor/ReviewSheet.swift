@@ -59,6 +59,13 @@ struct ReviewSheet: View {
                     Button("Keep this") { mark(item) }
                 }
             }
+        case .unsureLine(let id):
+            if let segment = editor.material.segment(id) {
+                box(segment, title: "Does this line belong?", detail: "\(segment.label) Pip wasn’t sure, so it stayed in.") {
+                    Button("Cut it") { decide(item, [.removeRange(id)], "Cut a line", .cut) }
+                    Button("Keep this") { decide(item, [.keepRange(id)], "Kept a line", .choice) }
+                }
+            }
         case .droppedLine(let id):
             if let segment = editor.material.segment(id) {
                 box(segment, title: "This line isn’t in the cut", detail: "\(segment.label) was filmed with the other take.") {

@@ -18,6 +18,7 @@
 - A take said with pauses in it is shown, swapped, moved and explained as one line.
 - A line that is said again word for word and then carries on replaces the first try, however short the pause, when it has five words or more. Four are enough when the first try sounded like a question. Shorter ones can be for effect: "I love this one. I love this one so much."
 - Muttering such as "wait" goes only when the line before it is said again afterwards. The same words in an ordinary sentence stay.
+- An AI model may pick which lines stay, and nothing else. Its answer is a list of line numbers. One that names a line that doesn't exist, or leaves nothing in, is thrown away and our own rules make the cut.
 - The cutting thresholds are starting points. They were tuned on invented shoots and need calibrating on real footage.
 
 ## Brief
@@ -96,4 +97,5 @@
 
 - The price, minutes, product and bundle ID in Git are stand-ins. The real ones go in a local file that Git ignores.
 - No video is ever in Git. GitHub's Macs draw a stand-in clip with the sample's timing and a title on each moment.
+- The key for picking lines online goes only into the copy of the app that the owner's Mac installs on their own iPhone. The owner chose this on 19 December 2026 to try it without a server. Anyone with that copy could read the key, so it's never given to anyone else. Release builds have no key, switch or request, and `scripts/check.sh release` checks that.
 - Keys, real words and answers from the line test live in `LineTest/`, which Git ignores. Made-up videos can go to AI companies. Real people's words only go with the owner's yes each time.

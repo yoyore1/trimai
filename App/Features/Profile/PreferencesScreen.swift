@@ -27,6 +27,13 @@ struct PreferencesScreen: View {
                 ToggleRow("Captions", detail: "You can change this for each video", token: Token("captions.bubble.fill"), isOn: $preferences.style.captionsOn)
             }
 
+            #if DEBUG
+            if OnlinePicker.key != nil {
+                heading("Test build")
+                OnlinePickerRow()
+            }
+            #endif
+
             heading("Camera")
             ListBox {
                 ToggleRow("Mirror the front camera", detail: "Saves selfies the way you see them", token: Token("arrow.left.and.right.righttriangle.left.righttriangle.right"), isOn: $preferences.mirrorsFrontCamera)

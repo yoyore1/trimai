@@ -92,15 +92,28 @@ public struct FirstCut: Sendable {
 
 public enum FirstCutBuilder {
     public static func build(_ clips: [ClipEvidence], script: String? = nil, style: EditStyle = EditStyle(),
-                             brief: Brief? = nil, tuning: CutTuning = CutTuning()) throws -> FirstCut {
+                             brief: Brief? = nil, tuning: CutTuning = CutTuning(), choice: LineChoice? = nil) throws -> FirstCut {
         var parts: [Part] = []
         var phrases: [Phrase] = []
         for (index, clip) in clips.enumerated() {
             parts += split(clip, index: index, tuning: tuning, phrases: &phrases)
         }
-        let finder = TakeFinder(phrases: phrases, script: script)
+        var finder = TakeFinder(phrases: phrases, script: script)
+        if let choice { finder.follow(choice) }
         parts = trimmingStart(of: parts, phrases: phrases, finder: finder, lead: tuning.openingLead)
         return try assemble(clips, parts: parts, phrases: phrases, finder: finder, style: style, brief: brief, tuning: tuning)
+    }
+
+    /// Everything that was said, in the pieces a choice is made from. Their order is what a `LineChoice` counts in.
+    public static func lines(in clips: [ClipEvidence], tuning: CutTuning = CutTuning()) -> [SpokenLine] {
+        var phrases: [Phrase] = []
+        for (index, clip) in clips.enumerated() { _ = split(clip, index: index, tuning: tuning, phrases: &phrases) }
+        return phrases.indices.map { index in
+            let phrase = phrases[index]
+            let isFirst = index == 0 || phrases[index - 1].clip != phrase.clip
+            let before = isFirst ? clips[phrase.clip].selection.start : phrases[index - 1].end
+            return SpokenLine(text: phrase.words.map(\.text).joined(separator: " "), quietBefore: max(.zero, phrase.start - before))
+        }
     }
 
     /// The stretches where the picture decides between a dead pause and a product shot. Only these need watching.
@@ -399,6 +412,8 @@ public enum FirstCutBuilder {
                 state.edits[part.id] = SegmentEdit(choice: .removed, author: .automatic, reason: .deadAir)
             } else if let phrase = part.phrase, let reason = finder.verdicts[phrase].reason {
                 state.edits[part.id] = SegmentEdit(choice: .removed, author: .automatic, reason: reason)
+            } else if let phrase = part.phrase, finder.unsure.contains(phrase) {
+                state.edits[part.id] = SegmentEdit(choice: .kept, author: .automatic)
             }
         }
         state.reviewed.sort()

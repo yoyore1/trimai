@@ -402,10 +402,15 @@ final class AppModel {
             self?.running?.task.cancel()
         }
         let (analyst, storage, locale) = (self.analyst, self.storage, preferences.locale)
+        #if DEBUG
+        let picker: (any LinePicking)? = OnlinePicker.ready
+        #else
+        let picker: (any LinePicking)? = nil
+        #endif
         let task = Task { [weak self] in
             let result: Result<ProjectDocument, Error>
             do {
-                result = .success(try await analyst.project(for: job, originals: storage.original, locale: locale) { stage in
+                result = .success(try await analyst.project(for: job, originals: storage.original, locale: locale, picker: picker) { stage in
                     await self?.advance(job.id, to: stage)
                 })
             } catch { result = .failure(error) }

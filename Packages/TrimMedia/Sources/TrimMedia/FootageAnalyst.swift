@@ -9,7 +9,9 @@ public struct FootageAnalyst: Sendable {
 
     public init(listener: any Listening = DeviceListener()) { self.listener = listener }
 
+    /// With a picker, it chooses which lines stay. Our own rules do it when there is none, or when it doesn't answer.
     public func project(for job: ProcessingJob, originals: @Sendable (SourceAsset) -> URL, locale: Locale = .current,
+                        picker: (any LinePicking)? = nil,
                         onStage: @Sendable (Stage) async -> Void = { _ in }) async throws -> ProjectDocument {
         TestNotes.clear()
         TestNotes.add("Reading “\(job.title)”, \(job.clips.count) clip(s)")
@@ -17,7 +19,13 @@ public struct FootageAnalyst: Sendable {
         for clip in job.clips { evidence.append(try await self.evidence(for: clip, url: originals(clip.asset), locale, onStage)) }
         await onStage(.cutting)
         try Task.checkCancellation()
-        let cut = try FirstCutBuilder.build(evidence, script: job.script, style: job.style, brief: job.brief)
+        var choice: LineChoice?
+        if let picker {
+            let lines = FirstCutBuilder.lines(in: evidence)
+            if lines.count > 1 { choice = await picker.choice(for: lines) }
+            try Task.checkCancellation()
+        }
+        let cut = try FirstCutBuilder.build(evidence, script: job.script, style: job.style, brief: job.brief, choice: choice)
         return try ProjectDocument(id: job.id, title: job.title, material: cut.material, firstCut: cut.state, createdAt: job.createdAt)
     }
 

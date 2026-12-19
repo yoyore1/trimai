@@ -81,6 +81,20 @@ private struct ScriptedListener: Listening {
         #expect(file.url.lastPathComponent == "Kitchen-V1-Clean.mp4")
     }
 
+    @Test func aPickerChoosesTheLinesAndOurRulesStepInWithoutOne() async throws {
+        struct Picker: LinePicking {
+            let answer: LineChoice?
+            func choice(for lines: [SpokenLine]) async -> LineChoice? { lines.count == 2 ? answer : nil }
+        }
+        let clip = try await TestClip.make(seconds: 9, tones: [1...2.5, 5...7])
+        let asset = SourceAsset(id: "clip", fileName: "clip.mov", duration: .seconds(9), hasAudio: true)
+        let analyst = FootageAnalyst(listener: ScriptedListener(lines: [("Watch what this does", 1, 2.5), ("And that is the whole trick.", 5, 7)]))
+        for (picker, count) in [(Picker(answer: LineChoice(leftOut: [0])), 6), (Picker(answer: nil), 10), (nil, 10)] {
+            let project = try await analyst.project(for: ProcessingJob(title: "Picked", clips: [JobClip(asset: asset)]), originals: { _ in clip }, picker: picker)
+            #expect(project.timeline.keptWords(in: project.material).count == count)
+        }
+    }
+
     @Test func everyStageIsReportedAsItHappens() async throws {
         actor Stages {
             var seen: [FootageAnalyst.Stage] = []
