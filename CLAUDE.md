@@ -26,6 +26,7 @@ Read PROGRESS.md first, then PLAN.md and DECISIONS.md. Keep all three up to date
 scripts/setup-sample.sh     # once per copy: puts the sample clip in place, or draws a stand-in
 scripts/check.sh            # packages, app, screens and release on a Mac. Every push runs it on GitHub too
 scripts/check.sh app        # one part. Also: packages, screens, release, dark, small, large
+scripts/line-test.sh        # scores our rules against AI models on the same test videos. Sends nothing without --send
 ```
 
 On Windows, `& .\scripts\test-engine.ps1` tests `TrimCore`.

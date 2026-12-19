@@ -46,6 +46,9 @@ DerivedData/
 .env.*
 !.env.example
 
+# The line test: keys, real words and answers stay on this Mac.
+/LineTest/
+
 # Check script output
 /CheckResults/
 

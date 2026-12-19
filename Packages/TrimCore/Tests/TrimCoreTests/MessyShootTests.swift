@@ -20,7 +20,7 @@ private struct Dice: RandomNumberGenerator {
 }
 
 /// A made-up shoot. Someone reads a script, pauses in odd places, loses lines, mutters and starts again.
-private struct Shoot {
+struct Shoot {
     struct Place: Hashable { var line: Int, word: Int }
 
     enum Manner: String, CaseIterable, CustomTestStringConvertible {
@@ -142,7 +142,7 @@ private struct Shoot {
     /// Another range of shoots, to check that the rules aren't only right about these.
     private static let firstSeed = Int(ProcessInfo.processInfo.environment["FIRST_SHOOT"] ?? "") ?? 1
 
-    @Test(arguments: Shoot.Manner.allCases) private func theScriptComesBack(_ manner: Shoot.Manner) throws {
+    @Test(arguments: Shoot.Manner.allCases) func theScriptComesBack(_ manner: Shoot.Manner) throws {
         let shoots = 400
         var perfect = 0, lossy = 0, extra = 0, unordered = 0, shown = 0
         for seed in Self.firstSeed..<(Self.firstSeed + shoots) {

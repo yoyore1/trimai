@@ -96,3 +96,4 @@
 
 - The price, minutes, product and bundle ID in Git are stand-ins. The real ones go in a local file that Git ignores.
 - No video is ever in Git. GitHub's Macs draw a stand-in clip with the sample's timing and a title on each moment.
+- Keys, real words and answers from the line test live in `LineTest/`, which Git ignores. Made-up videos can go to AI companies. Real people's words only go with the owner's yes each time.

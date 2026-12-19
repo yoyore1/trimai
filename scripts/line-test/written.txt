@@ -1,0 +1,95 @@
+Mistakes people make that our rules weren't written for. Numbers in brackets are pauses in milliseconds.
+Claude wrote these, so they say nothing about real people until real videos agree.
+
+## started over in other words
+said: The first thing I noticed was (900) Okay so what surprised me right away is how quiet it is. (500) You can barely hear it.
+keep: So what surprised me right away is how quiet it is. You can barely hear it.
+keep: Okay so what surprised me right away is how quiet it is. You can barely hear it.
+said: These shoes are good for (1200) If you run a lot, these shoes will save your knees. (600) I wear them every day.
+keep: If you run a lot, these shoes will save your knees. I wear them every day.
+said: I got this lamp because my room (700) My room was way too dark, so I got this lamp. (500) It changed everything.
+keep: My room was way too dark, so I got this lamp. It changed everything.
+said: You want to start by putting the (1500) First, fill the pot with cold water. (400) Then turn on the heat.
+keep: First, fill the pot with cold water. Then turn on the heat.
+said: What I like about this backpack is that it (800) The best part of this backpack is the hidden pocket. (500) Nobody can find it.
+keep: The best part of this backpack is the hidden pocket. Nobody can find it.
+said: My dog hated every bed we bought. (500) So we went and (1100) Then a friend told us about this one. (400) He sleeps all night now.
+keep: My dog hated every bed we bought. Then a friend told us about this one. He sleeps all night now.
+
+## said a whole line again in other words
+said: This is the easiest bread you will ever make. (1800) This has to be the easiest bread you can make at home. (500) You need four things.
+keep: This has to be the easiest bread you can make at home. You need four things.
+keep: This is the easiest bread you will ever make. You need four things.
+said: Today I want to show you my desk. (2200) Today I'm going to show you my desk setup. (600) It took me two years.
+keep: Today I'm going to show you my desk setup. It took me two years.
+keep: Today I want to show you my desk. It took me two years.
+said: It folds flat so it fits in any bag. (1500) No, say it better. (900) It folds completely flat, so you can throw it in any bag. (500) I take it everywhere.
+keep: It folds completely flat, so you can throw it in any bag. I take it everywhere.
+
+## fixed a fact
+said: It only costs twenty (200) no (250) it only costs fifteen dollars. (500) That is less than lunch.
+keep: It only costs fifteen dollars. That is less than lunch.
+said: I have had this bike for two years. (900) Sorry, three years. (700) I have had this bike for three years. (500) It still rides like new.
+keep: I have had this bike for three years. It still rides like new.
+said: You bake it at four hundred degrees. (1000) Wait, that's wrong. (800) You bake it at three fifty. (500) Check it after ten minutes.
+keep: You bake it at three fifty. Check it after ten minutes.
+said: The sale ends on Friday. (1400) Actually it ends on Sunday, let me redo that. (900) The sale ends on Sunday. (400) Do not miss it.
+keep: The sale ends on Sunday. Do not miss it.
+
+## talked to someone else
+said: This jacket kept me warm all winter. (900) Is it still recording? (1200) Okay. (600) It also keeps the rain out.
+keep: This jacket kept me warm all winter. It also keeps the rain out.
+said: Plug it in and wait. (700) Mom, I'm filming. (2000) Plug it in and wait for the green light. (500) Then you are done.
+keep: Plug it in and wait for the green light. Then you are done.
+said: Let me fix my hair real quick. (2500) Three things changed my mornings. (500) The first one is free.
+keep: Three things changed my mornings. The first one is free.
+said: I cook this twice a week. (800) Was that okay? (900) I feel like I sounded weird. (1500) My kids ask for it all the time.
+keep: I cook this twice a week. My kids ask for it all the time.
+said: The zipper never gets stuck. (600) That was a good one. (1800) And it comes in six colors.
+keep: The zipper never gets stuck. And it comes in six colors.
+
+## the last try is the bad one
+said: This mat rolls up in seconds. (1500) This mat rolls up in (1800) And it never slips.
+keep: This mat rolls up in seconds. And it never slips.
+said: You can wash it in the sink. (1200) One more time. (900) You can wash it in the (700) ugh, the first one was fine. (1500) It dries in an hour.
+keep: You can wash it in the sink. It dries in an hour.
+
+## several tries in a row
+said: So if you're like (600) So if you are like me and you (900) If you're like me, you lose your keys every day. (500) This fixes that.
+keep: If you're like me, you lose your keys every day. This fixes that.
+said: Every Sunday I (500) Every Sunday my family (800) Every Sunday we make pasta from scratch. (400) It's easier than it sounds.
+keep: Every Sunday we make pasta from scratch. It's easier than it sounds.
+said: Hey guys, welcome back to (1500) Hi everyone, so today (1200) Hey guys, today we are planting tomatoes. (500) You only need a bucket.
+keep: Hey guys, today we are planting tomatoes. You only need a bucket.
+
+## repeated on purpose
+said: It is fast. (400) Really fast. (500) I finished the whole floor in ten minutes.
+keep: It is fast. Really fast. I finished the whole floor in ten minutes.
+said: I tried running. (500) I tried yoga. (500) I tried everything. (700) Nothing worked until this.
+keep: I tried running. I tried yoga. I tried everything. Nothing worked until this.
+said: Do you need a fancy oven? (500) No. (400) Do you need a mixer? (500) No. (400) You need a bowl.
+keep: Do you need a fancy oven? No. Do you need a mixer? No. You need a bowl.
+said: Wait for it. (1500) Wait for it. (1200) There it is.
+keep: Wait for it. Wait for it. There it is.
+said: My old vacuum was loud. (500) This vacuum is not loud. (500) My old vacuum was heavy. (500) This vacuum is not heavy.
+keep: My old vacuum was loud. This vacuum is not loud. My old vacuum was heavy. This vacuum is not heavy.
+said: Cheap knives are dangerous. (600) I know that sounds backwards. (500) But cheap knives are dangerous, because they slip.
+keep: Cheap knives are dangerous. I know that sounds backwards. But cheap knives are dangerous, because they slip.
+
+## mistake words that belong
+said: I messed up my first loaf so badly. (500) It was a brick. (600) So I started over with less water.
+keep: I messed up my first loaf so badly. It was a brick. So I started over with less water.
+said: People say sorry, too much. (500) I was one of them. (600) Then I tried this for a week.
+keep: People say sorry, too much. I was one of them. Then I tried this for a week.
+said: If it breaks, try again. (500) If it breaks twice, send it back. (500) They pay for shipping.
+keep: If it breaks, try again. If it breaks twice, send it back. They pay for shipping.
+said: My coach told me to cut everything after the first minute. (600) Ignore the rest and delete it, he said. (500) He was right.
+keep: My coach told me to cut everything after the first minute. Ignore the rest and delete it, he said. He was right.
+
+## nothing to fix
+said: I grew up near the sea. (900) We ate fish most nights. (1600) My grandmother had one rule. (800) Never skip the lemon.
+keep: I grew up near the sea. We ate fish most nights. My grandmother had one rule. Never skip the lemon.
+said: The small one holds two cups. (500) The big one holds six cups. (500) I use the small one at work.
+keep: The small one holds two cups. The big one holds six cups. I use the small one at work.
+said: Put the phone down. (1300) Look out of the window. (1900) Count five things that are green.
+keep: Put the phone down. Look out of the window. Count five things that are green.

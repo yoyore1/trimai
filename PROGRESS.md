@@ -37,6 +37,12 @@ The first try made the cut worse: 2.6 quiet seconds at the start, long pauses le
 
 The owner says the next try was good, start and end included, except for one line that was said twice with a short pause between. The recogniser put a question mark after the first try, and a finished line only counted as repeated after 0.7 seconds of quiet. Now the first try goes whenever the second says all of it and carries on. The talking lost in the try before that was never explained, so watch for it.
 
+## Rules or AI
+
+Fixing one line at a time only fixes the mistakes already seen. `scripts/line-test.sh` gives our rules and six AI models the same test videos and counts the wrong cuts. The AI only picks which lines stay; our code still makes the cuts.
+
+Our rules get 88 of 100 new made-up videos right, but 13 of 36 written ones. The written ones were partly made to be hard for rules, by an AI, so they aren't an average. No AI model has been asked yet. That needs the owner's keys, and real videos from different people before anything is decided.
+
 ## What has been proven
 
 Everything here ran on [GitHub's Macs, run 50439826566](https://github.com/yoyore1/trimai/actions/runs/50439826566), on simulated iPhones.
