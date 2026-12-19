@@ -1,0 +1,151 @@
+import AVFoundation
+import SwiftUI
+import TrimCore
+import TrimMedia
+
+/// Plays a cut exactly as it will be exported.
+@MainActor @Observable
+final class CutPlayer {
+    let player = AVPlayer()
+    private(set) var time = 0.0
+    private(set) var duration = 0.0
+    private(set) var isPlaying = false
+    private(set) var isReady = false
+    /// Why there's nothing to play, in words for the creator.
+    private(set) var problem: String?
+    private(set) var loop: ClosedRange<Double>?
+
+    @ObservationIgnored private var ticking: Any?
+    @ObservationIgnored private var status: NSKeyValueObservation?
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var target: Double?
+    @ObservationIgnored private var isSeeking = false
+    @ObservationIgnored private var stopsAt: Double?
+
+    init(isMuted: Bool = false) {
+        player.isMuted = isMuted
+        player.actionAtItemEnd = .pause
+        ticking = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] now in
+            MainActor.assumeIsolated { self?.tick(now.seconds) }
+        }
+        status = player.observe(\.timeControlStatus) { [weak self] player, _ in
+            let isPlaying = player.timeControlStatus != .paused
+            Task { @MainActor in self?.isPlaying = isPlaying }
+        }
+    }
+
+    deinit { if let ticking { player.removeTimeObserver(ticking) } }
+
+    /// Swaps in a new cut. The old one stays on screen until the new one is ready.
+    func load(_ plan: RenderPlan, at position: Double = 0, play: Bool = false, loop: ClosedRange<Double>? = nil, stop: Double? = nil) {
+        loading?.cancel()
+        let wasPlaying = play
+        player.pause()
+        duration = plan.duration.seconds
+        time = min(max(position, 0), duration)
+        loading = Task {
+            do {
+                let cut = try await CutRenderer.render(plan)
+                guard !Task.isCancelled else { return }
+                player.replaceCurrentItem(with: cut.playerItem())
+                (problem, isReady, isSeeking, target) = (nil, true, false, nil)
+                seek(to: time)
+                (self.loop, stopsAt) = (loop, stop)
+                if wasPlaying { self.play() }
+            } catch {
+                guard !Task.isCancelled else { return }
+                (problem, isReady) = ("The original video can’t be opened.", false)
+                player.replaceCurrentItem(with: nil)
+            }
+        }
+    }
+
+    func play() {
+        guard isReady else { return }
+        if !player.isMuted { try? AVAudioSession.sharedInstance().setCategory(.playback) }
+        if time >= duration - 0.05 { seek(to: loop?.lowerBound ?? 0) }
+        player.play()
+        isPlaying = true
+    }
+
+    func pause() {
+        player.pause()
+        isPlaying = false
+    }
+
+    func toggle() { isPlaying ? pause() : play() }
+
+    /// Always lands on the latest place asked for, so scrubbing never lags behind the finger.
+    func seek(to seconds: Double) {
+        time = min(max(seconds, 0), duration)
+        target = time
+        guard !isSeeking else { return }
+        chase()
+    }
+
+    /// Moves there by hand, which ends any loop.
+    func scrub(to seconds: Double) {
+        loop = nil
+        stopsAt = nil
+        pause()
+        seek(to: seconds)
+    }
+
+    /// Plays one stretch over and over, until the creator scrubs or stops it.
+    func loop(_ range: ClosedRange<Double>) {
+        loop = max(0, range.lowerBound)...min(duration, range.upperBound)
+        stopsAt = nil
+        seek(to: range.lowerBound)
+        play()
+    }
+
+    /// Plays one stretch once.
+    func play(_ range: ClosedRange<Double>) {
+        loop = nil
+        stopsAt = range.upperBound
+        seek(to: range.lowerBound)
+        play()
+    }
+
+    private func chase() {
+        guard let next = target else { return }
+        isSeeking = true
+        target = nil
+        player.seek(to: CMTime(seconds: next, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                self?.isSeeking = false
+                self?.chase()
+            }
+        }
+    }
+
+    private func tick(_ now: Double) {
+        guard !isSeeking, target == nil, now.isFinite, isReady else { return }
+        time = min(now, duration)
+        if let loop, now >= loop.upperBound - 0.02, isPlaying { return seek(to: loop.lowerBound) }
+        if let stopsAt, now >= stopsAt {
+            self.stopsAt = nil
+            pause()
+        }
+    }
+}
+
+struct PlayerSurface: UIViewRepresentable {
+    let player: AVPlayer
+    var fills = true
+
+    final class Surface: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface()
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateUIView(_ view: Surface, context: Context) {
+        view.playerLayer.videoGravity = fills ? .resizeAspectFill : .resizeAspect
+    }
+}

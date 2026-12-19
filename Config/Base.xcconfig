@@ -1,6 +1,15 @@
-// Placeholder identity. It runs on simulators as it is.
-// For a real iPhone, copy Signing.example.xcconfig to Signing.local.xcconfig and fill it in.
+// Stand-in values. They run on simulators as they are.
+// For a real iPhone, copy Signing.example.xcconfig to Signing.local.xcconfig and fill it in. Git ignores that file.
 TRIM_BUNDLE_ID = com.example.trimai
 DEVELOPMENT_TEAM =
+
+// The plan. The price comes from the App Store, or from TestStore/Plan.storekit on a simulator.
+TRIM_PLAN_PRODUCT_ID = com.example.trimai.monthly
+TRIM_TRIAL_MINUTES = 10
+TRIM_MONTHLY_MINUTES = 100
+
+// $() keeps the two slashes from starting a comment.
+TRIM_TERMS_URL = https:/$()/www.apple.com/legal/internet-services/itunes/dev/stdeula/
+TRIM_PRIVACY_URL =
 
 #include? "Signing.local.xcconfig"

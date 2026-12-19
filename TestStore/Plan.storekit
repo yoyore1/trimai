@@ -1,0 +1,63 @@
+{
+  "identifier" : "7A1D0001",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_timeRate" : 0
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "7A1D0002",
+      "localizations" : [
+
+      ],
+      "name" : "TrimAI Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "9.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "7A1D0003",
+          "introductoryOffer" : {
+            "internalID" : "7A1D0004",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P3D"
+          },
+          "localizations" : [
+            {
+              "description" : "Stand-in for testing. Nothing is charged.",
+              "displayName" : "TrimAI Pro",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.example.trimai.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "TrimAI Pro monthly",
+          "subscriptionGroupID" : "7A1D0002",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

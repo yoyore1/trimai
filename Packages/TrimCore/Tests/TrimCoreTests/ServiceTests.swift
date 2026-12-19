@@ -188,6 +188,10 @@ import Testing
 @Suite("First run") struct OnboardingTests {
     @Test func theSampleNumbersMatchTheDesign() {
         let example = EditingEstimate.example
+        #expect(TimeText.big(minutes: example.weeklyMinutes) == "7½ hours")
+        #expect(TimeText.big(minutes: 225) == "3h 45m")
+        #expect(TimeText.big(minutes: 45) == "45 min")
+        #expect(TimeText.big(minutes: 60) == "1 hour")
         #expect(TimeText.short(minutes: example.weeklyMinutes) == "7h 30m")
         #expect(TimeText.short(minutes: example.savedPerWeek) == "2h 30m")
         #expect(TimeText.short(minutes: example.savedPerMonth) == "10h 50m")

@@ -1,3 +1,11 @@
 // Copy to Signing.local.xcconfig, which Git ignores. Never commit real values.
 TRIM_BUNDLE_ID = com.yourcompany.trimai
 DEVELOPMENT_TEAM = YOURTEAMID
+
+// The subscription from App Store Connect, and how many minutes of footage it includes.
+TRIM_PLAN_PRODUCT_ID = com.yourcompany.trimai.monthly
+TRIM_TRIAL_MINUTES = 10
+TRIM_MONTHLY_MINUTES = 100
+
+// The App Store won't accept the app without a privacy policy.
+TRIM_PRIVACY_URL = https:/$()/example.com/privacy

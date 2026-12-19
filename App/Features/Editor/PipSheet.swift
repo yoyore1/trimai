@@ -1,0 +1,204 @@
+import AVFoundation
+import SwiftUI
+import TrimCore
+import TrimMedia
+
+/// Ask for a change in plain words. Pip shows it playing before anything is applied.
+struct PipSheet: View {
+    let editor: EditorModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var request = ""
+    @State private var reply: PipReply?
+    @State private var picked: PipSuggestion?
+    @State private var dictation = Dictation()
+    @FocusState private var isWriting: Bool
+
+    var body: some View {
+        SheetPage(title: picked == nil ? "Ask Pip" : "Pip’s suggestion") {
+            if let picked { suggestion(picked) } else { ask }
+        }
+        .onDisappear { dictation.stop() }
+        .onChange(of: dictation.text) { if !dictation.text.isEmpty { request = dictation.text } }
+    }
+
+    // MARK: Asking
+
+    @ViewBuilder private var ask: some View {
+        HStack(spacing: 13) {
+            Image("TrimPipDirector").resizable().scaledToFit().frame(width: 66, height: 66).accessibilityHidden(true)
+            Text("What would you change?").trimType(.action).foregroundStyle(Palette.text)
+        }
+        .padding(.bottom, 12)
+        HStack(spacing: 8) {
+            TextField("Describe an edit", text: $request, axis: .vertical).trimType(.body).lineLimit(1...4).focused($isWriting)
+                .submitLabel(.send).accessibilityIdentifier("pip-request")
+                .onChange(of: request) {
+                    // The return key sends, even though the field can grow.
+                    if request.last == "\n" { request.removeLast(); send() }
+                }
+            Button(dictation.isListening ? "Stop dictating" : "Dictate", systemImage: dictation.isListening ? "stop.fill" : "mic.fill") {
+                Task { await dictation.toggle(editor.app.preferences.locale) }
+            }
+            .labelStyle(.iconOnly).foregroundStyle(dictation.isListening ? Palette.critical : Palette.dim).frame(minWidth: 40, minHeight: 44)
+            Button("Send", systemImage: "arrow.up", action: send).labelStyle(.iconOnly).font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Palette.onApricot).frame(width: 38, height: 38).background(Palette.apricot, in: .circle).frame(minHeight: 44)
+                .disabled(request.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityIdentifier("pip-send")
+        }
+        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 5)
+        .background(Palette.card, in: .rect(cornerRadius: 20, style: .continuous))
+        if let problem = dictation.problem { Notice(text: problem).padding(.top, 10) }
+
+        answer.padding(.top, 12)
+
+        Text("Try").trimType(.bodyBold).foregroundStyle(Palette.text).padding(.top, 16).padding(.bottom, 8)
+        Flow(spacing: 8) {
+            ForEach(ideas, id: \.self) { idea in
+                Button { request = idea; send() } label: {
+                    Text(idea).trimType(.smallBold).foregroundStyle(Palette.text).padding(.horizontal, 14).frame(minHeight: 38)
+                        .background(Palette.card, in: .capsule).frame(minHeight: 44)
+                }
+                .buttonStyle(.press)
+            }
+        }
+        Text("Pip understands everyday edits like these. It works on your iPhone, and nothing you type leaves it.")
+            .trimType(.caption).foregroundStyle(Palette.dim).padding(.top, 12)
+    }
+
+    @ViewBuilder private var answer: some View {
+        switch reply {
+        case .choose(let question, let options):
+            Text(question).trimType(.bodyBold).foregroundStyle(Palette.text).padding(.bottom, 8)
+            ListBox {
+                ForEach(options) { option in
+                    ActionRow(option.title, detail: option.note) { picked = option }
+                }
+            }
+        case .answer(let text): Notice(text: text, tone: .calm).accessibilityIdentifier("pip-answer")
+        case .notUnderstood: Notice(text: "Pip doesn’t know that one yet. Name one change, such as “tighten the pauses”.", tone: .calm).accessibilityIdentifier("pip-answer")
+        case .suggestion, .undo, nil: EmptyView()
+        }
+    }
+
+    /// Only things that would really change this cut.
+    private var ideas: [String] {
+        var ideas: [String] = []
+        let pip = PipInterpreter(project: editor.project)
+        func offer(_ text: String) {
+            switch pip.reply(to: text) {
+            case .suggestion, .choose: ideas.append(text)
+            default: break
+            }
+        }
+        if let hook = editor.project.hook, hook.count > 1 { offer(hook.number == 1 ? "Use my second opening" : "Use my first opening") }
+        offer("Tighten the pauses")
+        offer(editor.state.captions.isOn ? "Take the captions off" : "Put captions on")
+        if let limit = [60, 30, 15].first(where: { editor.timeline.duration.seconds > Double($0) }) { offer("Make this under \(limit) seconds") }
+        if let quiet = editor.state.report(in: editor.material).first(where: { $0.segment.kind == .action && !$0.isInCut && !$0.segment.title.isEmpty }) {
+            offer("Bring back \(quiet.segment.title.lowercased())")
+        }
+        offer("Zoom in on the opening")
+        return Array(ideas.prefix(5))
+    }
+
+    private func send() {
+        isWriting = false
+        dictation.stop()
+        let text = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let found = PipInterpreter(project: editor.project).reply(to: text)
+        reply = found
+        switch found {
+        case .suggestion(let suggestion): picked = suggestion
+        case .undo:
+            editor.undo()
+            dismiss()
+        default: break
+        }
+    }
+
+    // MARK: Deciding
+
+    @ViewBuilder private func suggestion(_ suggestion: PipSuggestion) -> some View {
+        if let preview = try? editor.project.preview(suggestion.proposal) {
+            SheetCopy("Preview the change before applying. You can undo it later.")
+            MiniPlayer(plan: RenderPlan(state: preview.state, material: editor.material, originals: editor.app.original),
+                       start: firstChange(preview), height: 250)
+                .padding(.bottom, 12)
+            Text(suggestion.title).trimType(.action).foregroundStyle(Palette.text).accessibilityIdentifier("pip-title")
+            Text(effect(preview)).trimType(.small).foregroundStyle(Palette.dim).padding(.top, 3)
+            if let note = suggestion.note { Notice(text: note, tone: .calm).padding(.top, 10) }
+            if let lost = newlyMissing(preview) { Notice(text: "This would leave “\(lost)” unmet in your brief.").padding(.top, 10) }
+            Button("Apply edit") { if editor.accept(suggestion.proposal, suggestion.title) { dismiss() } }
+                .buttonStyle(.primary).padding(.top, 14).accessibilityIdentifier("pip-apply")
+            Button("Change request") { picked = nil }.buttonStyle(.soft).padding(.top, 10)
+        } else {
+            SheetCopy("The edit has changed since. Ask again.")
+            Button("Ask again") { (picked, reply) = (nil, nil) }.buttonStyle(.primary)
+        }
+    }
+
+    private func effect(_ preview: ProposalPreview) -> String {
+        let (before, after) = (TimeText.clock(preview.before), TimeText.clock(preview.after))
+        return before == after ? "Stays \(after) long" : "\(before) becomes \(after)"
+    }
+
+    private func newlyMissing(_ preview: ProposalPreview) -> String? {
+        let now = Set(editor.project.briefResults.filter(\.needsAttention).map(\.requirement.id))
+        return preview.results.first { $0.needsAttention && !now.contains($0.requirement.id) }?.requirement.title
+    }
+
+    /// A second before the first place where the two cuts differ, so the change is the first thing to watch.
+    private func firstChange(_ preview: ProposalPreview) -> Double {
+        let (old, new) = (editor.timeline.clips, preview.state.timeline(in: editor.material).clips)
+        let same = zip(old, new).prefix { $0 == $1 }.count
+        guard same < new.count, same > 0 else { return 0 }
+        return max(0, new[same].start.seconds - 1)
+    }
+}
+
+/// Turns speech into text on the phone, for asking Pip out loud.
+@MainActor @Observable
+final class Dictation {
+    private(set) var text = ""
+    private(set) var isListening = false
+    private(set) var problem: String?
+    @ObservationIgnored private let engine = AVAudioEngine()
+    @ObservationIgnored private var listener: LiveListener?
+
+    func toggle(_ locale: Locale) async {
+        if isListening { return stop() }
+        (problem, text) = (nil, "")
+        guard await AVCaptureDevice.requestAccess(for: .audio), await SpeechPermission.request() else {
+            problem = "Dictation needs the microphone and speech recognition. You can allow both in Settings."
+            return
+        }
+        let listener = LiveListener(locale: locale) { [weak self] heard in Task { @MainActor in self?.text = heard } }
+        guard let listener else {
+            problem = "Your iPhone can’t transcribe this language by itself yet. Type instead."
+            return
+        }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+            try session.setActive(true)
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else { throw CocoaError(.featureUnsupported) }
+            input.removeTap(onBus: 0)
+            input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in listener.append(buffer) }
+            engine.prepare()
+            try engine.start()
+            listener.start()
+            (self.listener, isListening) = (listener, true)
+        } catch { problem = "The microphone isn’t available right now." }
+    }
+
+    func stop() {
+        guard isListening else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        listener?.stop()
+        (listener, isListening) = (nil, false)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}

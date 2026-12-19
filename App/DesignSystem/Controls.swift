@@ -1,0 +1,377 @@
+import SwiftUI
+import TrimCore
+
+// MARK: Buttons
+
+private struct PressStyle: ViewModifier {
+    let isPressed: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.allowsMotion) private var allowsMotion
+
+    func body(content: Content) -> some View {
+        content.opacity(isEnabled ? 1 : 0.4)
+            .scaleEffect(isPressed && allowsMotion ? 0.965 : 1)
+            .animation(.easeOut(duration: 0.15), value: isPressed)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The one main action on a screen.
+struct PrimaryButtonStyle: ButtonStyle {
+    var height: CGFloat = 55
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.trimType(.action)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Palette.onApricot)
+            .padding(.horizontal, 12).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background(Palette.apricot, in: .rect(cornerRadius: 19, style: .continuous))
+            .modifier(PressStyle(isPressed: configuration.isPressed))
+    }
+}
+
+struct SoftButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.trimType(.bodyBold)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Palette.soft, in: .rect(cornerRadius: 16, style: .continuous))
+            .modifier(PressStyle(isPressed: configuration.isPressed))
+    }
+}
+
+struct LinkButtonStyle: ButtonStyle {
+    var colour = Palette.action
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.trimType(.bodyBold, size: 15)
+            .foregroundStyle(colour)
+            .frame(minWidth: 44, minHeight: 44)
+            .modifier(PressStyle(isPressed: configuration.isPressed))
+    }
+}
+
+/// Keeps the label as it is and only adds the press.
+struct PlainPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(PressStyle(isPressed: configuration.isPressed))
+    }
+}
+
+extension ButtonStyle where Self == PrimaryButtonStyle { static var primary: PrimaryButtonStyle { .init() } }
+extension ButtonStyle where Self == SoftButtonStyle { static var soft: SoftButtonStyle { .init() } }
+extension ButtonStyle where Self == LinkButtonStyle { static var link: LinkButtonStyle { .init() } }
+extension ButtonStyle where Self == PlainPressStyle { static var press: PlainPressStyle { .init() } }
+
+struct CircleButton: View {
+    enum Look { case card, plain, soft, glass }
+
+    let symbol: String
+    let label: String
+    var look = Look.card
+    var size: CGFloat = 42
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: size * 0.43, weight: .semibold))
+                .foregroundStyle(look == .glass ? Color.white : Palette.text)
+                .frame(width: size, height: size)
+                .background(fill, in: .circle)
+                .shadow(color: .black.opacity(look == .card ? 0.06 : 0), radius: 2, y: 1)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(label)
+    }
+
+    private var fill: Color {
+        switch look {
+        case .card: Palette.card
+        case .plain: .clear
+        case .soft: Palette.soft
+        case .glass: Color(hex: 0x181415).opacity(0.55)
+        }
+    }
+}
+
+// MARK: Lists
+
+/// The small square at the start of a row: a symbol, or one of the helpers.
+struct Token: View {
+    enum Tint { case neutral, peach, mint, lilac, butter, light }
+    enum Picture { case symbol(String), image(String) }
+
+    let picture: Picture
+    var tint = Tint.neutral
+    var size: CGFloat = 42
+
+    init(_ symbol: String, tint: Tint = .neutral, size: CGFloat = 42) {
+        (picture, self.tint, self.size) = (.symbol(symbol), tint, size)
+    }
+
+    init(image: String, tint: Tint = .neutral, size: CGFloat = 42) {
+        (picture, self.tint, self.size) = (.image(image), tint, size)
+    }
+
+    var body: some View {
+        Group {
+            switch picture {
+            case .symbol(let name): Image(systemName: name).font(.system(size: size * 0.45, weight: .semibold))
+            case .image(let name): Image(name).resizable().scaledToFit().padding(size * 0.07)
+            }
+        }
+        .foregroundStyle(colours.1)
+        .frame(width: size, height: size)
+        .background(colours.0, in: .rect(cornerRadius: size / 3, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    private var colours: (Color, Color) {
+        switch tint {
+        case .neutral: (Palette.well, Palette.text)
+        case .peach: (Palette.peach, Palette.onPeach)
+        case .mint: (Palette.mint, Palette.onMint)
+        case .lilac: (Palette.lilac, Palette.onLilac)
+        case .butter: (Palette.butter, Palette.onButter)
+        case .light: (Color.white.opacity(0.44), Palette.ink)
+        }
+    }
+}
+
+/// A white card of rows. Each row draws a line along its top edge, and the card hides the first one.
+struct ListBox<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .padding(.top, -1).clipped()
+            .padding(.horizontal, 15).padding(.vertical, 3)
+            .background(Palette.card, in: .rect(cornerRadius: 22, style: .continuous))
+    }
+}
+
+extension View {
+    func rowLine() -> some View { overlay(alignment: .top) { Palette.hairline.frame(height: 1).allowsHitTesting(false) } }
+}
+
+struct RowLabel<Trailing: View>: View {
+    let token: Token?
+    let title: String
+    var detail: String?
+    var detailColour = Palette.dim
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 13) {
+            token
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).trimType(.bodyBold).foregroundStyle(Palette.text)
+                if let detail { Text(detail).trimType(.small).foregroundStyle(detailColour) }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }
+        .padding(.vertical, 11)
+        .frame(minHeight: 57)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A row that opens something.
+struct ActionRow: View {
+    let token: Token?
+    let title: String
+    var detail: String?
+    var symbol = "chevron.right"
+    var action: () -> Void
+
+    init(_ title: String, detail: String? = nil, token: Token? = nil, symbol: String = "chevron.right", action: @escaping () -> Void) {
+        (self.title, self.detail, self.token, self.symbol, self.action) = (title, detail, token, symbol, action)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            RowLabel(token: token, title: title, detail: detail) {
+                Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.dim)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.press)
+        .rowLine()
+    }
+}
+
+struct ToggleRow: View {
+    let title: String
+    var detail: String?
+    var token: Token?
+    @Binding var isOn: Bool
+
+    init(_ title: String, detail: String? = nil, token: Token? = nil, isOn: Binding<Bool>) {
+        (self.title, self.detail, self.token, _isOn) = (title, detail, token, isOn)
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) { RowLabel(token: token, title: title, detail: detail) { EmptyView() } }
+            .tint(Color(hex: 0x08765A))
+            .onChange(of: isOn) { Feedback.send(.choice) }
+            .rowLine()
+    }
+}
+
+// MARK: Small pieces
+
+/// Two or three options side by side.
+struct Segments<Value: Hashable>: View {
+    let options: [(Value, String)]
+    @Binding var selection: Value
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { value, title in
+                Button {
+                    guard selection != value else { return }
+                    Feedback.send(.choice)
+                    selection = value
+                } label: {
+                    Text(title).trimType(.bodyBold, size: 15).lineLimit(2).minimumScaleFactor(0.8)
+                        .foregroundStyle(Palette.text).padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(selection == value ? Palette.card : .clear, in: .rect(cornerRadius: 14, style: .continuous))
+                        .shadow(color: .black.opacity(selection == value ? 0.06 : 0), radius: 3, y: 1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == value ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Palette.soft, in: .rect(cornerRadius: 18, style: .continuous))
+    }
+}
+
+struct Chip: View {
+    let text: String
+    var symbol: String?
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .bold)) }
+            Text(text).trimType(.captionBold)
+        }
+        .foregroundStyle(Color(hex: 0x06392E))
+        .padding(.horizontal, 11).padding(.vertical, 7)
+        .background(Color(hex: 0xCCF8E9), in: .capsule)
+    }
+}
+
+struct TimeBadge: View {
+    let seconds: Double
+
+    var body: some View {
+        Text(TimeText.clock(seconds)).trimType(.captionBold, size: 12).monospacedDigit().foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Color(hex: 0x0B0A0B).opacity(0.58), in: .rect(cornerRadius: 7, style: .continuous))
+    }
+}
+
+/// A warning or a hint, never colour alone.
+struct Notice: View {
+    enum Tone { case warning, calm }
+
+    let text: String
+    var tone = Tone.warning
+
+    var body: some View {
+        Label { Text(text).trimType(.small).frame(maxWidth: .infinity, alignment: .leading) } icon: {
+            Image(systemName: tone == .warning ? "exclamationmark.circle.fill" : "info.circle.fill")
+        }
+        .foregroundStyle(tone == .warning ? Palette.onPeach : Palette.onMint)
+        .padding(12)
+        .background(tone == .warning ? Palette.peach : Palette.mint, in: .rect(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct Meter: View {
+    let share: Double
+    var track = Palette.soft
+
+    var body: some View {
+        GeometryReader { space in
+            Capsule().fill(track).overlay(alignment: .leading) {
+                Capsule().fill(Palette.apricot).frame(width: space.size.width * min(max(share, 0), 1))
+            }
+        }
+        .frame(height: 7)
+    }
+}
+
+// MARK: Sheets
+
+/// A sheet that is exactly as tall as what's in it, and scrolls when that doesn't fit.
+struct SheetPage<Content: View>: View {
+    let title: String
+    var closeLabel = "Close"
+    @ViewBuilder let content: Content
+    @Environment(\.dismiss) private var dismiss
+    @State private var height: CGFloat = 340
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text(title).trimType(.sheet).foregroundStyle(Palette.text).titleSizeLimit()
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    CircleButton(symbol: "xmark", label: closeLabel, look: .soft, size: 36) { dismiss() }
+                }
+                .padding(.top, 19).padding(.bottom, 11)
+                content
+            }
+            .padding(.horizontal, 20).padding(.bottom, 14)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .toasts()
+        .presentationDetents([.height(height)])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .presentationBackground(Palette.canvas)
+    }
+}
+
+/// The short explanation under a sheet's title.
+struct SheetCopy: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).trimType(.body).foregroundStyle(Palette.dim).lineSpacing(2)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
+    }
+}
+
+struct SectionTitle<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack {
+            Text(title).trimType(.section).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .frame(minHeight: 48).padding(.top, 6)
+    }
+}
+
+extension SectionTitle where Trailing == EmptyView {
+    init(_ title: String) { self.init(title: title) { EmptyView() } }
+}

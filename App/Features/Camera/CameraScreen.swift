@@ -1,0 +1,457 @@
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import TrimCore
+import TrimMedia
+
+struct CameraScreen: View {
+    let purpose: AppModel.Camera
+    @Environment(AppModel.self) private var app
+    @State private var model: CameraModel?
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let model { CameraContent(purpose: purpose, model: model) }
+        }
+        .statusBarHidden()
+        .onAppear {
+            model = model ?? CameraModel(purpose: purpose, script: app.draft.script, preferences: app.preferences, storage: app.storage)
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        .onDisappear {
+            model?.close()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+}
+
+private struct CameraContent: View {
+    let purpose: AppModel.Camera
+    @Bindable var model: CameraModel
+    @Environment(AppModel.self) private var app
+    @State private var isEditingScript = false
+    @State private var isPicking = false
+    @State private var showsScript = true
+    @State private var hasDarkCard = false
+    @State private var cardOffset: CGFloat = 0
+    @GestureState private var drag: CGFloat = 0
+
+    var body: some View {
+        ZStack {
+            backdrop
+            if case .blocked(let error) = model.phase {
+                CameraBlocked(error: error) { isPicking = true }
+            } else {
+                VStack(spacing: 0) {
+                    topBar
+                    if showsScript, model.hasScript { scriptCard }
+                    Spacer(minLength: 12)
+                    bottom
+                }
+                .padding(.horizontal, 16)
+                if case .counting(let number) = model.phase {
+                    Text("\(number)").trimType(.display, size: 130).foregroundStyle(.white).shadow(radius: 18).allowsHitTesting(false)
+                }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if case .blocked = model.phase { CircleButton(symbol: "xmark", label: "Close camera", look: .glass, action: leave).padding(.leading, 16).padding(.top, 8) }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .toasts()
+        .task { await model.open() }
+        .sheet(isPresented: $isEditingScript) {
+            ScriptSheet(text: app.draft.script ?? "") { app.draft.script = $0; model.setScript($0) }
+        }
+        .sheet(isPresented: $model.isReviewing) { TakesSheet(purpose: purpose, model: model) }
+        .videoPicker(isPresented: $isPicking, limit: model.pickupLine == nil ? 20 : 1, importInstead)
+    }
+
+    // MARK: Picture
+
+    @ViewBuilder private var backdrop: some View {
+        Group {
+            if model.isRehearsing {
+                if let clip = Sample.clip {
+                    FrameImage(url: clip, time: .milliseconds(11_500), height: 852)
+                } else {
+                    LinearGradient(colors: [Color(hex: 0x4A3327), Color(hex: 0x17110E)], startPoint: .top, endPoint: .bottom)
+                }
+            } else {
+                CameraPreview(session: model.session)
+            }
+        }
+        .overlay {
+            LinearGradient(stops: [.init(color: .black.opacity(0.46), location: 0), .init(color: .clear, location: 0.6),
+                                   .init(color: .black.opacity(0.66), location: 1)], startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea().accessibilityHidden(true)
+    }
+
+    // MARK: Top
+
+    private var topBar: some View {
+        HStack {
+            CircleButton(symbol: "xmark", label: model.isRehearsing ? "Exit rehearsal" : "Close camera", look: .glass, action: leave)
+                .opacity(model.isFilming ? 0 : 1).disabled(model.isFilming)
+            Spacer()
+            status
+            Spacer()
+            CircleButton(symbol: "doc.text", label: model.hasScript ? "Edit script" : "Add a script", look: .glass) { isEditingScript = true }
+                .opacity(canEditScript ? 1 : 0).disabled(!canEditScript)
+        }
+        .frame(minHeight: 60)
+    }
+
+    private var canEditScript: Bool { !model.isFilming && model.pickupLine == nil }
+
+    private var status: some View {
+        Group {
+            if case .filming(let start) = model.phase {
+                TimelineView(.periodic(from: start, by: 0.5)) { now in
+                    HStack(spacing: 7) {
+                        Circle().fill(Color(hex: 0xFF443B)).frame(width: 9, height: 9)
+                        Text(TimeText.clock(max(0, now.date.timeIntervalSince(start)))).monospacedDigit()
+                    }
+                }
+                .accessibilityElement(children: .combine).accessibilityLabel(model.isRehearsing ? "Rehearsing" : "Recording")
+            } else {
+                Text(title)
+            }
+        }
+        .trimType(.smallBold).foregroundStyle(.white).padding(.horizontal, 14).frame(minHeight: 34)
+        .background(Color(hex: 0x181415).opacity(0.5), in: .capsule)
+    }
+
+    private var title: String {
+        if model.isRehearsing { return "Rehearsal" }
+        if model.phase == .starting { return "Starting…" }
+        if model.pickupLine != nil { return "Missing line" }
+        return model.takes.isEmpty ? "Ready" : TimeText.count(model.takes.count, "take")
+    }
+
+    // MARK: Script
+
+    /// Sits right under the lens, so reading it still looks like eye contact. It can be dragged out of the way.
+    private var scriptCard: some View {
+        let line = model.follower.currentLine
+        let lines = model.follower.lines
+        return VStack(spacing: 9) {
+            Text(lines[line]).trimType(.section, size: app.preferences.scriptSize).foregroundStyle(Palette.brightMint)
+                .contentTransition(.opacity).accessibilityLabel("Current line: \(lines[line])").accessibilityIdentifier("current-line")
+            if line + 1 < lines.count {
+                Button { model.step(1) } label: {
+                    Text(lines[line + 1]).trimType(.body, size: app.preferences.scriptSize * 0.73).foregroundStyle(.white)
+                        .frame(minHeight: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Next line: \(lines[line + 1])")
+            }
+        }
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
+        .background(Color(hex: 0x191619).opacity(hasDarkCard ? 0.94 : 0.72), in: .rect(cornerRadius: 22, style: .continuous))
+        .offset(y: min(max(cardOffset + drag, 0), 300))
+        .gesture(DragGesture(minimumDistance: 8).updating($drag) { value, drag, _ in drag = value.translation.height }
+            .onEnded { cardOffset = min(max(cardOffset + $0.translation.height, 0), 300) })
+        .animation(.trimQuick, value: line)
+        .padding(.top, 2)
+    }
+
+    private var scriptControls: some View {
+        HStack(spacing: 8) {
+            Button { showsScript.toggle() } label: {
+                glassPill { Image("TrimCue").resizable().scaledToFit().frame(width: 24, height: 24) } text: { showsScript ? "Hide script" : "Show script" }
+            }
+            .buttonStyle(.press)
+            if showsScript {
+                Menu {
+                    Button("Bigger text", systemImage: "textformat.size.larger") { app.preferences.scriptSize = min(app.preferences.scriptSize + 3, 37) }
+                    Button("Smaller text", systemImage: "textformat.size.smaller") { app.preferences.scriptSize = max(app.preferences.scriptSize - 3, 16) }
+                    Toggle("Darker background", systemImage: "circle.lefthalf.filled", isOn: $hasDarkCard)
+                    Toggle(model.isRehearsing ? "Pause scrolling" : "Pause following", systemImage: "pause", isOn: $model.isScriptPaused)
+                } label: {
+                    Image(systemName: model.isScriptPaused ? "pause.fill" : "textformat.size").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 38, height: 38).background(Color(hex: 0x181415).opacity(0.55), in: .circle).frame(minWidth: 44, minHeight: 44)
+                }
+                .menuActionDismissBehavior(.disabled).accessibilityLabel("Script options")
+            }
+        }
+    }
+
+    private func glassPill<Icon: View>(@ViewBuilder _ icon: () -> Icon, text: () -> String) -> some View {
+        HStack(spacing: 7) {
+            icon()
+            Text(text()).trimType(.smallBold)
+        }
+        .foregroundStyle(.white).padding(.horizontal, 13).frame(minHeight: 38)
+        .background(Color(hex: 0x181415).opacity(0.55), in: .capsule).frame(minHeight: 44)
+    }
+
+    // MARK: Bottom
+
+    private var bottom: some View {
+        VStack(spacing: 14) {
+            if let notice = model.notice { Notice(text: notice) }
+            hint
+            HStack(spacing: 10) {
+                if model.hasScript { scriptControls }
+                if model.isFilming, !model.isRehearsing {
+                    Button { model.keepThis() } label: {
+                        glassPill { Image(systemName: model.marks.isEmpty ? "bookmark" : "bookmark.fill") }
+                            text: { model.marks.isEmpty ? "Keep this" : "Kept \(model.marks.count)" }
+                    }
+                    .buttonStyle(.press).accessibilityHint("Marks this moment so the first cut keeps it")
+                } else if !model.isFilming, !model.isRehearsing {
+                    CircleButton(symbol: app.preferences.hasCountdown ? "timer.circle.fill" : "timer",
+                                 label: app.preferences.hasCountdown ? "Countdown on" : "Countdown off", look: .glass, size: 38) {
+                        Feedback.send(.choice)
+                        app.preferences.hasCountdown.toggle()
+                    }
+                    CircleButton(symbol: "arrow.triangle.2.circlepath.camera", label: "Switch camera", look: .glass, size: 38) { Task { await model.switchLens() } }
+                }
+            }
+            HStack {
+                stepButton("chevron.left", "Previous line", -1)
+                Spacer()
+                recordButton
+                Spacer()
+                stepButton("chevron.right", "Next line", 1)
+            }
+            .padding(.horizontal, 18)
+        }
+        .padding(.bottom, 15)
+    }
+
+    private func stepButton(_ symbol: String, _ label: String, _ change: Int) -> some View {
+        CircleButton(symbol: symbol, label: label, look: .glass) { model.step(change) }
+            .opacity(model.hasScript && showsScript ? 1 : 0).disabled(!model.hasScript || !showsScript)
+    }
+
+    @ViewBuilder private var hint: some View {
+        let text: String? = if model.isRehearsing {
+            model.isFilming ? "Rehearsing · Camera off" : "Your camera stays off while you rehearse."
+        } else if !app.preferences.hasSeenRetakeTip {
+            "Miss a line? Just say it again."
+        } else if model.isFilming, model.hasScript, !model.isFollowing {
+            "Use the arrows to move your script."
+        } else { nil }
+        if let text {
+            Text(text).trimType(.smallBold).foregroundStyle(.white).multilineTextAlignment(.center).shadow(color: .black.opacity(0.5), radius: 4)
+        }
+    }
+
+    private var recordButton: some View {
+        Button { Task { await model.pressRecord() } } label: {
+            RoundedRectangle(cornerRadius: model.isFilming ? 7 : 31, style: .continuous).fill(Color(hex: 0xFF443B))
+                .frame(width: model.isFilming ? 30 : 61, height: model.isFilming ? 30 : 61)
+                .frame(width: 79, height: 79)
+                .background(.black.opacity(0.14), in: .circle)
+                .overlay { Circle().strokeBorder(.white, lineWidth: 4) }
+                .animation(.easeOut(duration: 0.22), value: model.isFilming)
+        }
+        .buttonStyle(.press).disabled(model.isBusy)
+        .accessibilityLabel(recordLabel).accessibilityIdentifier("record-button")
+    }
+
+    private var recordLabel: String {
+        let thing = model.isRehearsing ? "rehearsal" : "recording"
+        if case .counting = model.phase { return "Cancel countdown" }
+        return model.isFilming ? "Stop \(thing)" : "Start \(thing)"
+    }
+
+    // MARK: Leaving
+
+    private func leave() {
+        if !model.takes.isEmpty { app.say("Your takes are kept in Storage") }
+        app.camera = nil
+    }
+
+    /// Without a camera, a video from the library does the same job.
+    private func importInstead(_ items: [PhotosPickerItem]) {
+        Task {
+            guard case .pickup(let id, _) = purpose else {
+                let problem = await app.importVideos(items)
+                if app.path.last == .review { app.camera = nil } else if let problem { app.say(problem) }
+                return
+            }
+            guard let video = try? await items[0].loadTransferable(type: PickedVideo.self) else { return app.say("That video can’t be opened. Try another one.") }
+            do {
+                try await app.addPickup(video.url, to: id, after: nil)
+                app.camera = nil
+                app.say("Your line is at the end of the cut")
+            } catch { app.say(AppModel.words(for: error)) }
+            try? FileManager.default.removeItem(at: video.url)
+        }
+    }
+}
+
+// MARK: When there's no camera
+
+private struct CameraBlocked: View {
+    let error: CameraError
+    let choose: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image("TrimPipListening").resizable().scaledToFit().frame(height: 140).accessibilityHidden(true)
+            Text(title).trimType(.sheet).foregroundStyle(.white).accessibilityAddTraits(.isHeader).accessibilityIdentifier("camera-blocked")
+            Text(detail).trimType(.body).foregroundStyle(.white.opacity(0.8)).lineSpacing(2)
+            VStack(spacing: 10) {
+                Button("Choose a video", action: choose).buttonStyle(.primary)
+                if isDenied {
+                    Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(LinkButtonStyle(colour: .white))
+                }
+            }
+            .padding(.top, 8)
+        }
+        .multilineTextAlignment(.center).padding(.horizontal, 32).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(hex: 0x18191D).ignoresSafeArea())
+    }
+
+    private var isDenied: Bool { error == .cameraDenied || error == .microphoneDenied }
+
+    private var title: String {
+        switch error {
+        case .cameraDenied: "TrimAI can’t use the camera"
+        case .microphoneDenied: "TrimAI can’t hear you"
+        case .noCamera: "There’s no camera here"
+        case .noSpace: "Your iPhone is full"
+        case .failed: "The camera didn’t start"
+        }
+    }
+
+    private var detail: String {
+        switch error {
+        case .cameraDenied: "Allow the camera in Settings, or bring in a video you’ve already filmed."
+        case .microphoneDenied: "Allow the microphone in Settings, or bring in a video you’ve already filmed."
+        case .noCamera: "Bring in a video you’ve already filmed instead."
+        case .noSpace: "Free some space to film, or bring in a video you’ve already filmed."
+        case .failed: "Close other apps that use it and try again, or bring in a video you’ve already filmed."
+        }
+    }
+}
+
+private struct CameraPreview: UIViewRepresentable {
+    let session: AVCaptureSession
+
+    final class Surface: UIView {
+        override static var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+    }
+
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface()
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        return view
+    }
+
+    func updateUIView(_ view: Surface, context: Context) {}
+}
+
+// MARK: Sheets
+
+private struct ScriptSheet: View {
+    @State var text: String
+    let done: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        SheetPage(title: "Your script") {
+            SheetCopy("One thought per line reads best.")
+            TextEditor(text: $text).trimType(.body, size: 18).scrollContentBackground(.hidden).padding(12).frame(height: 260)
+                .background(Palette.card, in: .rect(cornerRadius: 22, style: .continuous)).accessibilityLabel("Script")
+            Button("Use this script") {
+                done(ScriptFollower.lines(of: text).isEmpty ? nil : text)
+                dismiss()
+            }
+            .buttonStyle(.primary).padding(.top, 14)
+        }
+    }
+}
+
+/// After filming: watch it, use it, or go again. Earlier takes are always still here.
+private struct TakesSheet: View {
+    let purpose: AppModel.Camera
+    @Bindable var model: CameraModel
+    @Environment(AppModel.self) private var app
+    @State private var isWorking = false
+    @State private var problem: String?
+    @State private var showsOffer = false
+
+    var body: some View {
+        SheetPage(title: "That’s a wrap") {
+            if model.isRehearsing { rehearsal } else { takes }
+        }
+        .interactiveDismissDisabled(isWorking)
+        .sheet(isPresented: $showsOffer, onDismiss: { if app.plans.plan.isUsable(at: Date()) { use() } }) { OfferScreen(place: .sheet) }
+    }
+
+    @ViewBuilder private var rehearsal: some View {
+        SheetCopy("That was a rehearsal, so your camera was off and nothing was recorded.")
+        Button("Record it") { Task { await model.filmForReal() } }.buttonStyle(.primary)
+        Button("Rehearse again") { model.rehearseAgain() }.buttonStyle(.soft).padding(.top, 10)
+    }
+
+    @ViewBuilder private var takes: some View {
+        if let take = model.chosenTakes.last {
+            MiniPlayer(plan: RenderPlan(clips: [(take.url, take.range)], shape: take.shape), height: 300).padding(.bottom, 12)
+        }
+        if let notice = model.notice { Notice(text: notice).padding(.bottom, 12) }
+        if model.takes.count > 1 {
+            ListBox {
+                ForEach(Array(model.takes.enumerated()), id: \.element.id) { index, take in row(index + 1, take) }
+            }
+            .padding(.bottom, 12)
+        }
+        if let problem { Notice(text: problem).padding(.bottom, 12) }
+        Button(action: use) {
+            if isWorking { ProgressView().tint(Palette.onApricot) } else { Text(useTitle) }
+        }
+        .buttonStyle(.primary).disabled(isWorking || model.chosen.isEmpty).accessibilityIdentifier("use-take")
+        Button("Film another take") { model.isReviewing = false }.buttonStyle(.soft).disabled(isWorking).padding(.top, 10)
+    }
+
+    private func row(_ number: Int, _ take: CameraModel.Take) -> some View {
+        let isChosen = model.chosen.contains(take.id)
+        return Button { Feedback.send(.choice); model.choose(take) } label: {
+            RowLabel(token: nil, title: "Take \(number)", detail: TimeText.clock(take.duration)) {
+                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle").font(.system(size: 23))
+                    .foregroundStyle(isChosen ? Palette.action : Palette.dim).accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.press).rowLine().accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private var useTitle: String {
+        if model.pickupLine != nil { return "Add this line" }
+        return model.chosen.count > 1 ? "Use \(model.chosen.count) takes" : "Use this take"
+    }
+
+    private func use() {
+        guard !isWorking else { return }
+        (isWorking, problem) = (true, nil)
+        Task {
+            defer { isWorking = false }
+            do {
+                for take in model.chosenTakes {
+                    if case .pickup(let id, _) = purpose {
+                        try await app.addPickup(take.url, to: id, after: nil)
+                    } else {
+                        try await app.addToDraft(take.url, origin: .recorded, marks: take.marks)
+                    }
+                    model.used(take)
+                }
+                if model.pickupLine == nil { app.path = [.review] } else { app.say("Your line is at the end of the cut") }
+                app.camera = nil
+            } catch UsageError.needsPlan {
+                showsOffer = true
+            } catch UsageError.notEnough {
+                problem = "There aren’t enough minutes left for this line. Your take is kept in Storage."
+            } catch {
+                problem = AppModel.words(for: error)
+            }
+        }
+    }
+}

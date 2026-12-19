@@ -1,0 +1,67 @@
+import SwiftUI
+import TrimCore
+import TrimMedia
+
+/// Something to watch without leaving the current screen.
+struct PreviewRequest: Identifiable {
+    let id = UUID()
+    let title: String
+    let plan: RenderPlan
+
+    init(title: String = "Preview", clips: [(url: URL, range: MediaRange)], shape: OutputShape) {
+        self.title = title
+        plan = RenderPlan(clips: clips, shape: shape)
+    }
+}
+
+struct PreviewSheet: View {
+    let request: PreviewRequest
+
+    var body: some View {
+        SheetPage(title: request.title) {
+            MiniPlayer(plan: request.plan, height: 420).padding(.bottom, 8)
+        }
+    }
+}
+
+/// A small player with its own copy of the cut, so the editor behind it stays where it was.
+struct MiniPlayer: View {
+    let plan: RenderPlan
+    var start = 0.0
+    /// Plays just this stretch, over and over.
+    var loop: ClosedRange<Double>?
+    var height: CGFloat = 250
+    @State private var player = CutPlayer()
+
+    var body: some View {
+        Button { player.toggle() } label: {
+            ZStack {
+                Palette.surround
+                PlayerSurface(player: player.player, fills: plan.shape == .vertical)
+                if let problem = player.problem {
+                    Text(problem).trimType(.small).foregroundStyle(.white).padding()
+                } else if !player.isPlaying {
+                    PlayMark(size: 49)
+                }
+            }
+            .aspectRatio(9 / 16, contentMode: .fit)
+            .overlay(alignment: .bottomTrailing) { TimeBadge(seconds: player.time).padding(9) }
+            .clipShape(.rect(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .frame(height: height).frame(maxWidth: .infinity)
+        .accessibilityLabel(player.isPlaying ? "Pause preview" : "Play preview")
+        .onChange(of: plan, initial: true) { player.load(plan, at: loop?.lowerBound ?? start, play: true, loop: loop) }
+        .onDisappear { player.pause() }
+    }
+}
+
+struct PlayMark: View {
+    var size: CGFloat = 57
+
+    var body: some View {
+        Image(systemName: "play.fill").font(.system(size: size * 0.38)).foregroundStyle(Palette.ink).offset(x: size * 0.03)
+            .frame(width: size, height: size).background(.white.opacity(0.94), in: .circle)
+            .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+    }
+}

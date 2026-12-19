@@ -43,6 +43,18 @@ public enum TimeText {
         return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
     }
 
+    /// "7½ hours", "3h 45m", "45 min" or "1 hour", for the big numbers.
+    public static func big(minutes: Double) -> String {
+        let total = Int(minutes.rounded())
+        let (hours, rest) = (total / 60, total % 60)
+        if hours == 0 { return "\(rest) min" }
+        switch rest {
+        case 0: return count(hours, "hour")
+        case 30: return "\(hours)½ hours"
+        default: return "\(hours)h \(rest)m"
+        }
+    }
+
     /// "130 hours", for the year reveal.
     public static func hours(minutes: Double) -> String {
         let hours = Int((minutes / 60).rounded(.down))

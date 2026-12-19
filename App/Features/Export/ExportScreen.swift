@@ -1,0 +1,235 @@
+import SwiftUI
+import TrimCore
+import TrimMedia
+
+/// Renders the version on screen, checks the file, and only then calls it saved.
+struct ExportScreen: View {
+    private enum Work: Equatable { case ready, rendering(Double), failed(String) }
+
+    let id: ProjectID
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var work = Work.ready
+    @State private var task: Task<Void, Never>?
+    @State private var size: CGSize?
+
+    var body: some View {
+        if let project = app.project(id) {
+            Page(title: "Export") { content(project) } footer: { footer(project) }
+                .onDisappear { task?.cancel() }
+                .task(id: project.state) { size = try? await CutRenderer.render(app.plan(for: project)).size }
+        }
+    }
+
+    private var isRendering: Bool { if case .rendering = work { true } else { false } }
+
+    @ViewBuilder private func content(_ project: ProjectDocument) -> some View {
+        MiniPlayer(plan: app.plan(for: project), height: 330).padding(.bottom, 14)
+        Text("\(project.title) · V\(project.version.number)").trimType(.section).foregroundStyle(Palette.text)
+            .frame(maxWidth: .infinity).multilineTextAlignment(.center)
+        Text(details(project)).trimType(.small).foregroundStyle(Palette.dim).monospacedDigit().frame(maxWidth: .infinity)
+            .padding(.top, 3).padding(.bottom, 16)
+
+        Segments(options: [(false, "Clean video"), (true, "With captions")], selection: captions(project)).disabled(isRendering)
+        Text(project.state.captions.isOn ? "Captions are part of the picture. The sound and cuts stay the same."
+             : "Your edit with nothing added: no captions, music, logo or watermark.")
+            .trimType(.small).foregroundStyle(Palette.dim).padding(.top, 9).padding(.bottom, 14)
+
+        if project.state.brief != nil {
+            let open = project.briefResults.filter(\.needsAttention)
+            ListBox {
+                ActionRow(open.isEmpty ? "Brief checked" : open.count == 1 ? open[0].requirement.title : "\(open.count) things to check",
+                          detail: open.isEmpty ? "Everything was found, or checked by you" : "Review this before you send it",
+                          token: Token(image: "TrimScout", tint: .lilac)) { dismiss() }
+            }
+        }
+        if case .failed(let reason) = work { Notice(text: reason).padding(.top, 14) }
+    }
+
+    @ViewBuilder private func footer(_ project: ProjectDocument) -> some View {
+        VStack(spacing: 8) {
+            if case .rendering(let progress) = work {
+                Meter(share: progress).animation(.linear(duration: 0.15), value: progress)
+                    .accessibilityElement().accessibilityLabel("Saving").accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
+                Text(progress < 0.97 ? "Making your video…" : "Checking the file…").trimType(.small).foregroundStyle(Palette.dim)
+                Button("Cancel") { task?.cancel() }.buttonStyle(.soft)
+            } else if let saved = savedExport(project) {
+                Button("See saved version") { app.path.append(.saved(id, saved.id)) }.buttonStyle(.primary)
+            } else {
+                let hasProblem = project.briefResults.contains(where: \.needsAttention)
+                Button(hasProblem ? "Save anyway" : "Save version \(project.version.number)") { save(project) }
+                    .buttonStyle(.primary).accessibilityIdentifier("save-version")
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func details(_ project: ProjectDocument) -> String {
+        let length = TimeText.clock(project.timeline.duration)
+        return size.map { "\(length) · \(Int(min($0.width, $0.height)))p" } ?? length
+    }
+
+    /// Nil when this exact edit hasn't been saved, or its file has gone.
+    private func savedExport(_ project: ProjectDocument) -> ExportRecord? {
+        project.exports.last { record in
+            record.revisionID == project.version.currentRevisionID
+                && FileManager.default.fileExists(atPath: app.storage.export(record, of: id).path)
+        }
+    }
+
+    private func captions(_ project: ProjectDocument) -> Binding<Bool> {
+        Binding { project.state.captions.isOn } set: { isOn in
+            var next = project
+            do {
+                // The file that was already saved keeps its own version.
+                if next.isCurrentRevisionSaved { try next.makeVersion() }
+                try next.apply([.setCaptions(isOn)], summary: isOn ? "Turned captions on" : "Turned captions off")
+                app.save(next)
+            } catch { app.say(EditorModel.words(for: error)) }
+        }
+    }
+
+    private func save(_ project: ProjectDocument) {
+        let plan = app.plan(for: project)
+        let revision = project.version.currentRevisionID
+        let file = freeName(for: project)
+        work = .rendering(0)
+        UIApplication.shared.isIdleTimerDisabled = true
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Save video") { task?.cancel() }
+        task = Task {
+            defer {
+                UIApplication.shared.isIdleTimerDisabled = false
+                UIApplication.shared.endBackgroundTask(background)
+            }
+            do {
+                let made = try await CutExporter.export(plan, to: file) { progress in
+                    Task { @MainActor in if case .rendering(let now) = work, progress > now { work = .rendering(progress) } }
+                }
+                guard var latest = app.project(id) else { return }
+                try latest.recordExport(revision: revision, fileName: made.url.lastPathComponent, duration: made.duration, date: Date())
+                guard app.save(latest), let record = latest.exports.last else {
+                    work = .failed("Your iPhone is out of storage. Free some space and try again.")
+                    return
+                }
+                Feedback.send(.saved)
+                work = .ready
+                app.path = [.editor(id), .saved(id, record.id)]
+            } catch is CancellationError {
+                work = .ready
+            } catch {
+                work = .failed(Self.words(for: error))
+            }
+        }
+    }
+
+    /// A saved file is never written over, even when an undo brings back the same name.
+    private func freeName(for project: ProjectDocument) -> URL {
+        let folder = app.storage.exportFolder(id)
+        let name = project.exportFileName(handle: app.preferences.fileHandle)
+        let taken = Set(project.exports.map(\.fileName))
+        func isFree(_ name: String) -> Bool {
+            !taken.contains(name) && !FileManager.default.fileExists(atPath: folder.appending(path: name).path)
+        }
+        var (free, copy) = (name, 2)
+        while !isFree(free) {
+            free = name.replacingOccurrences(of: ".mp4", with: "-\(copy).mp4")
+            copy += 1
+        }
+        return folder.appending(path: free)
+    }
+
+    private static func words(for error: Error) -> String {
+        switch error {
+        case ExportError.noSpace: "Your iPhone is out of storage. Free some space and try again."
+        case RenderError.missingFootage: "The original clip is missing. Go back and find it, then try again."
+        case ExportError.didNotCheckOut: "The finished file didn’t pass its check, so it wasn’t kept. Your edit is safe. Try again."
+        default: "That video couldn’t be made. Your edit is safe. Try again."
+        }
+    }
+}
+
+struct SavedScreen: View {
+    let id: ProjectID
+    let export: ExportID
+    @Environment(AppModel.self) private var app
+    @State private var isSharing = false
+    @State private var isFiling = false
+    @State private var isSaving = false
+    @State private var outcome: Delivery?
+
+    var body: some View {
+        if let project = app.project(id), let record = project.exports.first(where: { $0.id == export }) {
+            let file = app.storage.export(record, of: id)
+            Page(title: "Saved") {
+                summary(record, number: project.version(record.versionID)?.number ?? 1).padding(.bottom, 16)
+                Button { Task { await savePhotos(file) } } label: {
+                    if isSaving { ProgressView().tint(Palette.onApricot) } else { Text(outcome == .savedToPhotos ? "In your Photos" : "Save to Photos") }
+                }
+                .buttonStyle(.primary).disabled(isSaving || outcome == .savedToPhotos)
+                HStack(spacing: 10) {
+                    Button("Save to Files") { isFiling = true }
+                    Button("Share") { isSharing = true }
+                }
+                .buttonStyle(.soft).padding(.top, 10)
+                if let outcome, let words = words(outcome) {
+                    Notice(text: words, tone: outcome == .refused || outcome == .failed ? .warning : .calm).padding(.top, 12)
+                }
+                SectionTitle("What’s next")
+                next(project, record)
+            } footer: {
+                Button("Back to Studio") { app.tab = .studio; app.path = [] }.buttonStyle(.soft).padding(.top, 8)
+            }
+            .sheet(isPresented: $isSharing) { ShareSheet(url: file) { outcome = $0 }.presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $isFiling) { FileSaver(url: file) { outcome = $0 }.ignoresSafeArea() }
+        }
+    }
+
+    private func summary(_ record: ExportRecord, number: Int) -> some View {
+        VStack(spacing: 6) {
+            Image("TrimPipCoffee").resizable().scaledToFit().frame(height: 170).accessibilityHidden(true)
+            Text("Version \(number) saved!").trimType(.sheet).foregroundStyle(Palette.text)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("saved-title")
+            Text(record.fileName).trimType(.smallBold).foregroundStyle(Palette.text).accessibilityIdentifier("file-name")
+            Text("\(TimeText.clock(record.duration)) · Kept in TrimAI").trimType(.small).foregroundStyle(Palette.dim)
+        }
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+    }
+
+    private func next(_ project: ProjectDocument, _ record: ExportRecord) -> some View {
+        ListBox {
+            if let ready = app.projects.first(where: { $0.id != id && !$0.isCurrentRevisionSaved }) {
+                ActionRow("Open \(ready.title)", detail: ready.metaText, token: Token("sparkles", tint: .mint)) { app.open(ready.id) }
+            }
+            ActionRow("Make another version", detail: "Try a different hook or captions", token: Token("plus.square.on.square", tint: .peach)) {
+                var copy = project
+                guard (try? copy.makeVersion()) != nil, app.save(copy) else { return }
+                app.path = [.editor(id)]
+            }
+            .accessibilityIdentifier("another-version")
+            ActionRow("Use this style again", detail: "Pace, shape and captions for your next video", token: Token("paintbrush.fill", tint: .butter)) {
+                app.preferences.style = record.state.style
+                app.path = []
+                app.sheet = .create
+                app.say("Your next video starts with this style")
+            }
+            ActionRow("View saved versions", token: Token("film.stack", tint: .neutral)) { app.sheet = .versions(id) }
+        }
+    }
+
+    private func savePhotos(_ file: URL) async {
+        isSaving = true
+        outcome = await PhotoSaver.save(file)
+        isSaving = false
+    }
+
+    private func words(_ outcome: Delivery) -> String? {
+        switch outcome {
+        case .savedToPhotos: "Saved to Photos."
+        case .savedToFiles: "Saved to Files."
+        case .handedTo(let name): name.map { "Handed to \($0). Check there that it was sent." } ?? "Handed to the other app. Check there that it was sent."
+        case .cancelled: nil
+        case .refused: "TrimAI isn’t allowed to add to Photos. You can change that in Settings, or use Save to Files."
+        case .failed: "That didn’t work. Your video is still safe in TrimAI."
+        }
+    }
+}

@@ -34,6 +34,11 @@
 			path = Fixtures;
 			sourceTree = "<group>";
 		};
+		7A1D00000000000000000031 /* TestStore */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TestStore;
+			sourceTree = "<group>";
+		};
 
 		7A1D00000000000000000002 = {
 			isa = PBXGroup;
@@ -42,6 +47,7 @@
 				7A1D0000000000000000000B,
 				7A1D0000000000000000000C,
 				7A1D0000000000000000000D,
+				7A1D00000000000000000031,
 				7A1D0000000000000000000E,
 				7A1D00000000000000000003,
 			);
@@ -107,6 +113,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				7A1D0000000000000000000B,
+				7A1D00000000000000000031,
 			);
 			name = TrimAITests;
 			packageProductDependencies = (
@@ -130,6 +137,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				7A1D0000000000000000000C,
+				7A1D00000000000000000031,
 			);
 			name = TrimAIUITests;
 			packageProductDependencies = (

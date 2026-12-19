@@ -1,0 +1,272 @@
+import AVFoundation
+import SwiftUI
+import TrimCore
+import TrimMedia
+
+/// One visit to the camera: what it is doing, the takes filmed so far and where the script is.
+@MainActor @Observable
+final class CameraModel {
+    enum Phase: Equatable { case starting, ready, counting(Int), filming(since: Date), busy, blocked(CameraError) }
+
+    struct Take: Identifiable, Equatable {
+        let url: URL
+        let duration: MediaTime
+        let shape: OutputShape
+        let marks: [MediaTime]
+        var id: URL { url }
+        var range: MediaRange { MediaRange(start: .zero, end: duration) }
+    }
+
+    /// The line a pickup is for. Nil for a whole video.
+    let pickupLine: String?
+    private(set) var isRehearsing: Bool
+    private(set) var phase = Phase.starting
+    /// A retake never replaces an earlier take.
+    private(set) var takes: [Take] = []
+    private(set) var chosen: Set<URL> = []
+    private(set) var marks: [MediaTime] = []
+    private(set) var follower: ScriptFollower
+    /// True only while the phone is really listening for the script.
+    private(set) var isFollowing = false
+    private(set) var position = AVCaptureDevice.Position.front
+    var isScriptPaused = false
+    var isReviewing = false
+    var notice: String?
+
+    @ObservationIgnored private lazy var recorder = CameraRecorder { [weak self] event in
+        Task { @MainActor [weak self] in await self?.handle(event) }
+    }
+    @ObservationIgnored private var listener: LiveListener?
+    @ObservationIgnored private var waiting: Task<Void, Never>?
+    private let preferences: Preferences
+    private let storage: Storage
+
+    init(purpose: AppModel.Camera, script: String?, preferences: Preferences, storage: Storage) {
+        self.preferences = preferences
+        self.storage = storage
+        isRehearsing = purpose == .rehearsal
+        if case .pickup(_, let line) = purpose { pickupLine = line } else { pickupLine = nil }
+        follower = ScriptFollower(script: pickupLine ?? script ?? "")
+    }
+
+    var session: AVCaptureSession { recorder.session }
+    var hasScript: Bool { !follower.lines.isEmpty }
+    var isFilming: Bool { if case .filming = phase { true } else { false } }
+    var isBusy: Bool { phase == .starting || phase == .busy }
+
+    // MARK: The camera
+
+    /// Asks for the camera and microphone only now, when the creator opened them. A rehearsal needs neither.
+    func open() async {
+        guard !isRehearsing else { return phase = .ready }
+        phase = .starting
+        do {
+            guard CameraRecorder.hasCamera else { throw CameraError.noCamera }
+            try await CameraRecorder.requestPermission()
+            try await recorder.open(position, mirrored: preferences.mirrorsFrontCamera)
+            phase = .ready
+            await prepareListening()
+        } catch {
+            phase = .blocked(error as? CameraError ?? .failed(""))
+        }
+    }
+
+    func close() {
+        waiting?.cancel()
+        stopListening()
+        if !isRehearsing { recorder.close() }
+        Feedback.isSilenced = false
+    }
+
+    func switchLens() async {
+        guard phase == .ready else { return }
+        let next: AVCaptureDevice.Position = position == .front ? .back : .front
+        do {
+            try await recorder.open(next, mirrored: preferences.mirrorsFrontCamera)
+            position = next
+            Feedback.send(.choice)
+        } catch { notice = "That camera isn’t available." }
+    }
+
+    private func handle(_ event: CameraRecorder.Event) async {
+        switch event {
+        case .interrupted(let url):
+            guard isFilming else { return }
+            await finish(url, because: "Filming stopped because something else needed the camera. What you filmed is kept.")
+        case .stoppedForSpace(let url):
+            await finish(url, because: "Your iPhone is nearly full, so filming stopped. What you filmed is kept.")
+        case .resumed:
+            if !isFilming, takes.isEmpty { notice = nil }
+        }
+    }
+
+    // MARK: Filming
+
+    func pressRecord() async {
+        switch phase {
+        case .ready: start()
+        case .counting:
+            waiting?.cancel()
+            phase = .ready
+        case .filming: isRehearsing ? endRehearsal() : await stop()
+        default: break
+        }
+    }
+
+    private func start() {
+        notice = nil
+        guard preferences.hasCountdown else { return begin() }
+        waiting = Task {
+            for number in [3, 2, 1] {
+                phase = .counting(number)
+                AccessibilityNotification.Announcement("\(number)").post()
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+            begin()
+        }
+    }
+
+    private func begin() {
+        (marks, isScriptPaused) = ([], false)
+        if hasScript { follower.move(toLine: 0) }
+        if isRehearsing {
+            phase = .filming(since: Date())
+            return scroll()
+        }
+        phase = .busy
+        Task {
+            // Nothing may buzz into the microphone from here on.
+            Feedback.isSilenced = true
+            do {
+                let name = "take-\(Int(Date().timeIntervalSince1970))"
+                try await recorder.startRecording(to: storage.recordings.appending(path: "\(name).mov"))
+                phase = .filming(since: Date())
+                if let listener {
+                    listener.start()
+                    isFollowing = true
+                }
+            } catch {
+                Feedback.isSilenced = false
+                phase = .ready
+                notice = error as? CameraError == .noSpace ? "Your iPhone is out of storage. Free some space to film." : "The camera isn’t ready yet. Try again."
+            }
+        }
+    }
+
+    private func stop() async {
+        phase = .busy
+        await finish(await recorder.stopRecording())
+    }
+
+    private func finish(_ url: URL?, because reason: String? = nil) async {
+        phase = .busy
+        listener?.stop()
+        isFollowing = false
+        Feedback.isSilenced = false
+        notice = reason
+        defer { phase = .ready }
+        guard let url, let info = try? await ClipImporter.inspect(url) else {
+            notice = reason ?? "That was too short to keep. Try again."
+            return
+        }
+        takes.append(Take(url: url, duration: info.duration, shape: info.naturalShape, marks: marks))
+        chosen = [url]
+        preferences.hasSeenRetakeTip = true
+        isReviewing = true
+    }
+
+    /// Remembers this instant, so the first cut keeps it even if nobody is talking.
+    func keepThis() {
+        guard case .filming(let start) = phase else { return }
+        marks.append(MediaTime(rounding: Date().timeIntervalSince(start)))
+    }
+
+    // MARK: Takes
+
+    func choose(_ take: Take) {
+        if pickupLine != nil {
+            chosen = [take.id]
+        } else if !chosen.insert(take.id).inserted, chosen.count > 1 {
+            chosen.remove(take.id)
+        }
+    }
+
+    var chosenTakes: [Take] { takes.filter { chosen.contains($0.id) } }
+
+    /// The take has been copied into a project, so this copy can go.
+    func used(_ take: Take) {
+        takes.removeAll { $0.id == take.id }
+        chosen.remove(take.id)
+        try? FileManager.default.removeItem(at: take.url)
+    }
+
+    // MARK: Script
+
+    func setScript(_ script: String?) {
+        follower = ScriptFollower(script: script ?? "")
+        if !isRehearsing, phase == .ready { Task { await prepareListening() } }
+    }
+
+    func step(_ change: Int) {
+        guard follower.lines.indices.contains(follower.currentLine + change) else { return }
+        follower.move(toLine: follower.currentLine + change)
+        if isRehearsing, isFilming { scroll() }
+    }
+
+    /// Following the voice is a bonus. Filming works the same when it isn't available.
+    private func prepareListening() async {
+        guard hasScript, listener == nil, LiveListener.isSupported(preferences.locale), await SpeechPermission.request() else { return }
+        listener = LiveListener(locale: preferences.locale) { [weak self] heard in
+            Task { @MainActor [weak self] in self?.hear(heard) }
+        }
+        recorder.listen(with: listener)
+    }
+
+    private func stopListening() {
+        listener?.stop()
+        listener = nil
+        isFollowing = false
+    }
+
+    private func hear(_ text: String) {
+        guard isFilming, !isScriptPaused else { return }
+        follower.hear(text)
+    }
+
+    // MARK: Rehearsing
+
+    /// A rehearsal can't hear anything, so the script moves at an easy reading pace.
+    private func scroll() {
+        waiting?.cancel()
+        guard hasScript else { return }
+        waiting = Task {
+            while !Task.isCancelled {
+                let words = follower.lines[follower.currentLine].split(separator: " ").count
+                try? await Task.sleep(for: .seconds(max(1.6, Double(words) / 2.5 + 0.7)))
+                if Task.isCancelled { return }
+                if isScriptPaused { continue }
+                guard follower.lines.indices.contains(follower.currentLine + 1) else { return endRehearsal() }
+                follower.move(toLine: follower.currentLine + 1)
+            }
+        }
+    }
+
+    private func endRehearsal() {
+        waiting?.cancel()
+        phase = .ready
+        isReviewing = true
+    }
+
+    func rehearseAgain() {
+        follower.move(toLine: 0)
+        isReviewing = false
+    }
+
+    func filmForReal() async {
+        isReviewing = false
+        isRehearsing = false
+        follower.move(toLine: 0)
+        await open()
+    }
+}
