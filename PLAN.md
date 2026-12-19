@@ -41,10 +41,13 @@ The owner is collecting ideas here. Build them together when they say the list i
 9. **Hold and drag on the strip.** Hold a part to pick it up, and drop it in a new place. The other parts move aside to show where it will land. Move, with earlier and later, stays for anyone who can't drag.
 10. **One tip for Words.** The first time the editor opens, a short tip points at Words: "Tap a sentence to cut it." It shows once.
 11. **TikTok Shop on the first question.** The first choice becomes "UGC & TikTok Shop", with "Brand deals, reviews, ads" under it. It stays one choice, because both film a person showing a product and Pip cuts them the same way.
-12. **Real pictures beside Pip on the first question, once the owner sends them.** Four upright shots replace the grey stand-ins. Ask before any picture of a person goes into this public repository. The demonstrations after it play a video, so they still need a real clip.
+12. **Real pictures beside Pip on the first question, once the owner sends them.** Five or six upright shots replace the grey stand-ins, there and on the cards of "Your week in edits". Ask before any picture of a person goes into this public repository. The demonstrations after it play a video, so they still need a real clip.
 13. **Clearer second question.** "What slows you down?" stays, with "Pick your biggest headache." under it. The small lines say the problem, the way a creator would: "Cutting out the boring parts" / "Pauses, ums and mistakes", "Picking the best take" / "I said the same line five times", "Forgetting my lines" / "I keep looking away to read", "Checking the brief" / "Did I say everything they asked for?".
 14. **3D Cue and Scout on the second question, once the owner sends them.** Pip is 3D on the first question and flat on this one. All three should match.
 15. **A line with some humour, said by Pip.** Ideas: "You film. Pip does the boring part." and "Pip works weekends." The first could also be the main line on the App Store. Not "Fire my editor": another app uses it, and most people here edit their own videos. The owner hasn't picked where it goes.
+16. **A calmer third question.** "How much time goes into editing?" gets a centred title with Pip beside it. The number of videos keeps the big number and the slider, without plus and minus. "Skip the estimate" goes, because Skip at the top does the same. The sound wave comes off the button. The weekly total stays.
+17. **Pip hops.** A small hop when a question appears and a happier one when an answer is tapped. Not with Reduce Motion.
+18. **A quote on the third question, only from a real person.** Someone who tried the app, in their own words, with their yes to the words and the name shown. Until there is one, the space holds a line from Pip that is clearly Pip's. After launch it can be a real App Store review. Never a made-up one.
 
 After launch: save a version with every hook in one tap. Until then, swap and save one at a time.
 

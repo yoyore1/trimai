@@ -226,11 +226,14 @@ final class ScreenTests: XCTestCase {
         phone.tap("add-clip")
         let photo = phone.app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).element(boundBy: 2)
         XCTAssertTrue(photo.waitForExistence(timeout: 30), "The photo library didn’t open")
-        // The photos are listed before the picker has finished loading, and a slow Mac takes a while over that.
-        let deadline = Date(timeIntervalSinceNow: 60)
-        while !photo.isHittable, Date() < deadline { phone.settle(1) }
-        phone.settle(1)
-        photo.tap()
+        // Newer versions of iOS say the picker's photos can't be tapped, though a finger can. So this touches the spot.
+        // The photos are also listed before they show, so a touch that came too early gets another try.
+        for _ in 0..<6 where photo.exists {
+            phone.settle(2)
+            guard photo.exists else { break }
+            photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if phone["save-clip"].waitForExistence(timeout: 8) { break }
+        }
         phone.find("save-clip", within: 30)
         phone.settle(2)
         phone.snap("a photo over the voice")
