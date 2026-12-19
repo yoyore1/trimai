@@ -16,8 +16,9 @@ There's nothing to buy in a build you run yourself, so plan checks are off and e
 
 The camera, spoken words and haptics need a real iPhone.
 
-1. Copy `Config/Signing.example.xcconfig` to `Config/Signing.local.xcconfig`, then fill in a bundle ID and your team ID.
-2. Connect the iPhone, choose it in Xcode and press Run. The first time, the iPhone asks you to switch on Developer Mode and to trust your own developer account in Settings.
+1. Sign in to Xcode with your Apple ID, under Xcode, Settings, Accounts.
+2. Run `scripts/setup-iphone.sh`. It makes the sample clip and `Config/Signing.local.xcconfig`, fills in your team and a bundle ID nobody else uses, and opens the project. Git ignores that file. To do it by hand, copy `Config/Signing.example.xcconfig` instead.
+3. Connect the iPhone, choose it in Xcode and press Run. The first time, the iPhone asks you to switch on Developer Mode and to trust your own developer account in Settings.
 
 ## Check it
 

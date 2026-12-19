@@ -37,6 +37,25 @@ packages() {
     [ $code -eq 0 ] || tail -25 "$results/$name.log"
     result $code "$name tests"
   done
+  [ -z "${CI:-}" ] || setup
+}
+
+# The one-step iPhone setup, on a Mac with no Apple account: once from nothing, once over the untouched example.
+# Only on GitHub's Macs, because it removes the signing file afterwards.
+setup() {
+  say "iPhone setup"
+  local file=Config/Signing.local.xcconfig code=0
+  rm -f "$file"
+  TRIM_NO_OPEN=1 scripts/setup-iphone.sh >"$results/Setup.log" 2>&1 || code=1
+  grep -qE '^TRIM_BUNDLE_ID = dev\.trimai\.build[0-9a-f]{6}$' "$file" || code=1
+  cp Config/Signing.example.xcconfig "$file"
+  TRIM_NO_OPEN=1 scripts/setup-iphone.sh >>"$results/Setup.log" 2>&1 || code=1
+  grep -qE '^TRIM_BUNDLE_ID = dev\.trimai\.build[0-9a-f]{6}$' "$file" || code=1
+  ! grep -qE 'YOURTEAMID|^TRIM_BUNDLE_ID = com\.yourcompany' "$file" || code=1
+  grep -q 'TRIM_PRIVACY_URL' "$file" || code=1
+  cat "$results/Setup.log"; echo "--"; cat "$file"
+  rm -f "$file"
+  result $code "iPhone setup script"
 }
 
 # The newest simulator with this name. Makes one when the Mac only has newer phones.
