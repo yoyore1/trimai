@@ -10,7 +10,7 @@ final class CoffeeTests: XCTestCase {
         phone.snap("studio")
 
         // Version 1 with the first opening.
-        phone.tap("up-next")
+        phone.tapFirst("up-next", leadsTo: phone["project-title"])
         phone.expect("project-title", says: "Version 1 · Hook 1")
         phone.expect("clock", says: "0:13")
         phone.settle(1.5)

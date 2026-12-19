@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class FirstRunTests: XCTestCase {
@@ -6,9 +7,14 @@ final class FirstRunTests: XCTestCase {
         phone.find("watch-pip", within: 30)
         phone.settle(2.5)
         phone.snap("opener")
-        // The film behind it lasts a few seconds and has to keep going.
-        phone.settle(15)
-        XCTAssertTrue(phone.app.buttons["Pause preview"].exists, "The opening film stopped")
+        // The film behind it lasts a few seconds and has to keep going. With Reduce Motion it waits to be started instead.
+        if ProcessInfo.processInfo.environment["TRIM_REDUCE_MOTION"] == "YES" || UIAccessibility.isReduceMotionEnabled {
+            XCTAssertTrue(phone.app.buttons["Play preview"].exists, "The opening film started by itself with Reduce Motion on")
+        } else {
+            XCTAssertTrue(phone.app.buttons["Pause preview"].waitForExistence(timeout: 20), "The opening film never started")
+            phone.settle(15)
+            XCTAssertTrue(phone.app.buttons["Pause preview"].exists, "The opening film stopped")
+        }
 
         phone.watchPip()
         phone.find("reveal-next")

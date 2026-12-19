@@ -23,7 +23,7 @@ failed=0
 say() { printf '\n== %s\n' "$1"; }
 result() { if [ "$1" -eq 0 ]; then echo "PASSED: $2"; else echo "FAILED: $2"; failed=1; fi; }
 # Shows what matters. The full log is kept next to the results.
-important() { grep -E "^SPEECH:|error:|Fatal error|failed|recorded an issue|Test run with|Executed [0-9]+ test|\*\* " | grep -vE "^[[:space:]]*(builtin|cd |export )" | sort -u | head -80; }
+important() { grep -E "^SPEECH:|FIRST TOUCH LOST|error:|Fatal error|failed|recorded an issue|Test run with|Executed [0-9]+ test|\*\* " | grep -vE "^[[:space:]]*(builtin|cd |export )" | sort -u | head -80; }
 
 # A stuck test stops the check instead of holding it up for an hour.
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
@@ -134,7 +134,8 @@ look() {
   xcrun simctl ui "$id" content_size "$3"
   xcrun simctl ui "$id" appearance "$4"
   xcrun simctl spawn "$id" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$5"
-  run "$id" "$2" TrimAIUITests/CoffeeTests TrimAIUITests/FirstRunTests/testTheWholeFirstRun TrimAIUITests/ScreenTests
+  # xcodebuild hands this to the tests without the TEST_RUNNER_ part.
+  TEST_RUNNER_TRIM_REDUCE_MOTION="$5" run "$id" "$2" TrimAIUITests/CoffeeTests TrimAIUITests/FirstRunTests/testTheWholeFirstRun TrimAIUITests/ScreenTests
 }
 dark() { look "iPhone 17 Pro Max" Dark large dark NO; }
 small() { look "iPhone SE (3rd generation)" Small large light YES; }

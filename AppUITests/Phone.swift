@@ -49,10 +49,18 @@ import XCTest
         press(button)
     }
 
-    /// Leaves the opening screen. A simulator that has only just started can lose its very first touch, so it gets one more.
+    /// For the first touch of a run. A simulator that has only just started can lose it, on any screen, though later
+    /// launches of the app never do. It gets one more try, and the log says when that was needed.
+    func tapFirst(_ id: String, leadsTo next: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        tap(id, file: file, line: line)
+        guard !next.waitForExistence(timeout: 12), self[id].exists else { return }
+        print("FIRST TOUCH LOST on \(id)")
+        tap(id, file: file, line: line)
+    }
+
+    /// Leaves the opening screen.
     func watchPip(file: StaticString = #filePath, line: UInt = #line) {
-        tap("watch-pip", file: file, line: line)
-        if !app.buttons["Skip"].firstMatch.waitForExistence(timeout: 12), self["watch-pip"].exists { tap("watch-pip", file: file, line: line) }
+        tapFirst("watch-pip", leadsTo: app.buttons["Skip"].firstMatch, file: file, line: line)
     }
 
     private func press(_ element: XCUIElement) {
