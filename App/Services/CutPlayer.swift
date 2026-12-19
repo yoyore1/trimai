@@ -6,6 +6,9 @@ import TrimMedia
 /// Plays a cut exactly as it will be exported.
 @MainActor @Observable
 final class CutPlayer {
+    /// The camera has its own sound settings. Changing them while it's open could silence the next take.
+    static var isCameraOpen = false
+
     let player = AVPlayer()
     private(set) var time = 0.0
     private(set) var duration = 0.0
@@ -62,10 +65,20 @@ final class CutPlayer {
 
     func play() {
         guard isReady else { return }
-        if !player.isMuted { try? AVAudioSession.sharedInstance().setCategory(.playback) }
+        if !player.isMuted { prepareSound() }
         if time >= duration - 0.05 { seek(to: loop?.lowerBound ?? 0) }
         player.play()
         isPlaying = true
+    }
+
+    private func prepareSound() {
+        let sound = AVAudioSession.sharedInstance()
+        if !Self.isCameraOpen {
+            try? sound.setCategory(.playback)
+        } else if sound.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
+            // While filming, iPhones play through the earpiece unless they're told not to.
+            try? sound.overrideOutputAudioPort(.speaker)
+        }
     }
 
     func pause() {

@@ -98,7 +98,9 @@ struct StorageScreen: View {
                 amount("Saved videos", "Finished versions you can share again", sizes?.saved)
                 HStack {
                     amount("Temporary files", "Safe to clear. No video is lost", sizes?.temporary)
-                    if (sizes?.temporary ?? 0) > 0 { Button("Clear", action: clearTemporary).buttonStyle(.link) }
+                    if (sizes?.temporary ?? 0) > 0 {
+                        Button("Clear", action: clearTemporary).buttonStyle(.link).disabled(app.importing != nil || app.queue.jobs.contains(where: \.isRunning))
+                    }
                 }
             }
             if !app.deleted.isEmpty {

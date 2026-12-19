@@ -64,6 +64,7 @@ final class CameraModel {
             guard CameraRecorder.hasCamera else { throw CameraError.noCamera }
             try await CameraRecorder.requestPermission()
             try await recorder.open(position, mirrored: preferences.mirrorsFrontCamera)
+            CutPlayer.isCameraOpen = true
             phase = .ready
             await prepareListening()
         } catch {
@@ -75,6 +76,7 @@ final class CameraModel {
         waiting?.cancel()
         stopListening()
         if !isRehearsing { recorder.close() }
+        CutPlayer.isCameraOpen = false
         Feedback.isSilenced = false
     }
 
