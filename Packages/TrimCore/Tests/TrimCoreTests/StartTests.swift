@@ -34,6 +34,31 @@ import Testing
         #expect(try firstCut(take).heard == "I found this last summer. You can take it on every single adventure.")
     }
 
+    /// A line stopped and said again after a short pause. The recogniser heard the first try as a question.
+    @Test(arguments: ["?", ".", ""], [200, 400, 600, 900]) func aShortPauseBeforeTheNextTryIsEnough(_ mark: String, pause: Int) throws {
+        for inside in [0, 450, 900] {
+            var take = Take()
+            take.say("I love this blanket.", then: 500)
+            take.say("So what the blanket does\(mark)", then: pause)
+            take.say("So what the blanket does,", then: inside)
+            take.say("it keeps you warm all night.", then: 500)
+            let cut = try firstCut(take)
+            #expect(cut.heard == "I love this blanket. So what the blanket does, it keeps you warm all night.")
+        }
+    }
+
+    @Test(arguments: ["I love this one. I love this one so much.", "This is the best. This is the best blanket ever.",
+                      "Would you like a blanket? Would you want a pillow?", "It is warm when you wake up. It is soft when you wake up."])
+    func saidAgainForEffectStays(_ lines: String) throws {
+        var take = Take()
+        let parts = lines.components(separatedBy: CharacterSet(charactersIn: ".?")).filter { !$0.isEmpty }
+        let mark = lines.contains("?") ? "?" : "."
+        take.say("Here is the blanket.", then: 500)
+        take.say(parts[0] + mark, then: 400)
+        take.say(parts[1].trimmingCharacters(in: .whitespaces) + mark, then: 500)
+        #expect(try firstCut(take).heard == "Here is the blanket. " + lines)
+    }
+
     @Test(arguments: [("I would give this one to my cousin", "I would give this one to my brother."),
                       ("I would wear this one in the rain", "I would wear this one in the snow."),
                       ("This one costs you about 20", "This one costs you about 200.")])

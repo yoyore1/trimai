@@ -16,6 +16,7 @@
 - A line that stops before a pause without a full stop, on a word that starts like the next try's word, is the same line: "this blam" and "this blanket". At least four other words have to match.
 - The last complete try at a line wins. A broken-off later try never replaces a finished earlier one.
 - A take said with pauses in it is shown, swapped, moved and explained as one line.
+- A line that is said again word for word and then carries on replaces the first try, however short the pause, when it has five words or more. Four are enough when the first try sounded like a question. Shorter ones can be for effect: "I love this one. I love this one so much."
 - Muttering such as "wait" goes only when the line before it is said again afterwards. The same words in an ordinary sentence stay.
 - The cutting thresholds are starting points. They were tuned on invented shoots and need calibrating on real footage.
 

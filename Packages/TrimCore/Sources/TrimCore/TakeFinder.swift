@@ -12,6 +12,15 @@ struct Phrase {
     var end: MediaTime { words[words.count - 1].range.end }
     var tokens: [String] { SpokenText.tokens(words.map(\.text).joined(separator: " ")) }
     var endsSentence: Bool { words.last.map { SpokenText.endsSentence($0.text) } ?? false }
+    /// Whether a sentence ends after this many spoken words, not counting the ums.
+    func endsSentence(after count: Int) -> Bool {
+        var said = 0
+        for word in words {
+            said += SpokenText.tokens(word.text).filter { !Speech.fillers.contains($0) }.count
+            if said >= count { return SpokenText.endsSentence(word.text) }
+        }
+        return false
+    }
 }
 
 /// Finds false starts, restart cues and repeated takes in a transcript.
@@ -303,7 +312,12 @@ struct TakeFinder {
                 // "I was tired. I was really tired."
                 let isStronger = missed.isEmpty && !added.isEmpty && added.allSatisfy { Speech.emphasis.contains($0) || $0 == "so" }
                 let isExact = missed.isEmpty && added.isEmpty
-                guard similarity >= 0.75, shortest >= 3, hasGap || shortest >= 8 || isExact && shortest >= 5, !isStronger,
+                // "So what the blanket does? So what the blanket does, it keeps you warm." The next try says all of it and goes on, so nothing
+                // is lost. Someone who stops there can sound like they asked a question.
+                let goesOn = isNext && missed.isEmpty && pairs.first?.late == 0 && end == pairs.count && end < late.count
+                    && !phrases[late[end - 1].phrase].endsSentence(after: late[..<end].filter { $0.phrase == late[end - 1].phrase }.count)
+                    && shortest >= (phrases[last].words.last?.text.hasSuffix("?") == true ? 4 : 5)
+                guard goesOn || similarity >= 0.75, shortest >= 3, hasGap || shortest >= 8 || isExact && shortest >= 5 || goesOn, !isStronger,
                       !Speech.saySomethingElse(counted.map { early[$0].token }, late[..<whole].map(\.token) + rest) else { return nil }
                 // A line that comes back much later can be a refrain. Going back for it needs a cue, or enough words to be sure.
                 guard isNext || cueBefore || shortest >= 6 && others.count <= 6 else { return nil }
@@ -421,7 +435,7 @@ struct TakeFinder {
             let totals = groups[first].takes.indices.map { attempt in
                 run.reduce(0) { total, group in
                     let takes = groups[group].takes
-                    return total + score(takes[attempt], attempt: attempt, others: takes.filter { $0 != takes[attempt] }.map(line))
+                    return total + score(takes[attempt], attempt: attempt, others: takes.filter { $0 != takes[attempt] })
                 }
             }
             guard let best = totals.indices.max(by: { totals[$0] < totals[$1] }) else { return }
@@ -443,21 +457,27 @@ struct TakeFinder {
 
     private func line(_ take: Int) -> [String] { (pieces[take] ?? [take]).filter { verdicts[$0] == .keep }.flatMap { tokens[$0] } }
 
-    private func score(_ take: Int, attempt: Int, others: [[String]]) -> Double {
+    private func score(_ take: Int, attempt: Int, others: [Int]) -> Double {
         let parts = (pieces[take] ?? [take]).filter { verdicts[$0] == .keep }
         let words = parts.flatMap { phrases[$0].words }
         let said = line(take)
         var score = 0.1 * Double(attempt)
-        if parts.last.map({ phrases[$0].endsSentence }) == true { score += 0.5 }
+        // Running on into the rest of the sentence is as good as a full stop: "So what the blanket does, | it keeps you warm."
+        if parts.last.map({ phrases[$0].endsSentence || runsOn($0, others: others) }) == true { score += 0.5 }
         score += 0.02 * Double(min(said.count, 30))
         // Without a full stop, the start of the next line can be stuck to the end of this one. Losing it would lose words.
-        if others.contains(where: { goesOn(said, past: $0) }) { score += 4 }
+        if others.contains(where: { goesOn(said, past: line($0)) }) { score += 4 }
         score -= 0.4 * Double(parts.flatMap { phrases[$0].tokens }.filter(Speech.fillers.contains).count)
         let known = words.compactMap(\.confidence)
         if !known.isEmpty { score += known.reduce(0, +) / Double(known.count) }
         for (a, b) in zip(words, words.dropFirst()) where b.range.start - a.range.end > .milliseconds(250) { score -= 0.15 }
         let scripted = script.map { 2 * Double(Self.commonLength($0, said)) / Double($0.count + said.count) }.max()
         return score + 5 * (scripted ?? 0)
+    }
+
+    private func runsOn(_ phrase: Int, others: [Int]) -> Bool {
+        guard let next = (phrase + 1..<phrases.count).first(where: { verdicts[$0] == .keep }) else { return false }
+        return phrases[next].clip == phrases[phrase].clip && !others.contains(next)
     }
 
     private func goesOn(_ said: [String], past other: [String]) -> Bool {

@@ -33,7 +33,9 @@ The owner cut a video on a real iPhone, from a build made with Xcode 16.2. The c
 
 **Trying Apple's newer speech recognition.** The owner's iPhone has iOS 26, but this Mac can't have the newest Xcode. GitHub now makes that build, and `scripts/install-newer.sh` signs and installs it.
 
-The first try made the cut worse: 2.6 quiet seconds at the start, long pauses left in, and some talking cut out. Run on the real sound, word times without gaps reproduce the quiet parts: the room looked too loud to trust, so nothing was cut. That is fixed, and the same sound goes from 17.7 seconds to about 12. The lost talking hasn't been explained yet, because the notes didn't list the newer recogniser's words. Now they do. Saving worked on the iPhone this time.
+The first try made the cut worse: 2.6 quiet seconds at the start, long pauses left in, and some talking cut out. Run on the real sound, word times without gaps reproduce the quiet parts: the room looked too loud to trust, so nothing was cut. That is fixed, and the same sound goes from 17.7 seconds to about 12. Saving worked on the iPhone this time.
+
+The owner says the next try was good, start and end included, except for one line that was said twice with a short pause between. The recogniser put a question mark after the first try, and a finished line only counted as repeated after 0.7 seconds of quiet. Now the first try goes whenever the second says all of it and carries on. The talking lost in the try before that was never explained, so watch for it.
 
 ## What has been proven
 
