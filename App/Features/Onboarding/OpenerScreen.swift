@@ -166,8 +166,9 @@ struct RevealScreen: View {
 
     private var plan: RenderPlan {
         let clip = reel.clip ?? URL.temporaryDirectory
-        let raw = (url: clip, range: MediaRange(start: .zero, end: MediaTime(rounding: rawLength)))
-        return RenderPlan(clips: [raw] + project.timeline.clips.map { (clip, $0.source) }, shape: .vertical)
+        var clips: [(url: URL, range: MediaRange)] = [(clip, MediaRange(start: .zero, end: MediaTime(rounding: rawLength)))]
+        for kept in project.timeline.clips { clips.append((clip, kept.source)) }
+        return RenderPlan(clips: clips, shape: .vertical)
     }
 
     /// The instant of the original on screen.

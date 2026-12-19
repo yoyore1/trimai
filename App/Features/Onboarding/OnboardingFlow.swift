@@ -60,7 +60,6 @@ struct IntroPage<Content: View, Footer: View>: View {
             }
             footer.padding(.horizontal, 23).padding(.top, 8).padding(.bottom, 8)
         }
-        .background(Palette.canvas.ignoresSafeArea())
     }
 
     private var header: some View {

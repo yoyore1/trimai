@@ -81,10 +81,10 @@ final class AppModel {
     @ObservationIgnored private var changedDates: [ProjectID: Date] = [:]
     @ObservationIgnored private var running: (id: ProjectID, task: Task<Void, Never>)?
 
-    init(storage: Storage = Storage(), preferences: Preferences = Preferences(), plans: PlanStore? = nil,
+    init(storage: Storage = Storage(), preferences: Preferences? = nil, plans: PlanStore? = nil,
          analyst: FootageAnalyst = FootageAnalyst()) {
         self.storage = storage
-        self.preferences = preferences
+        self.preferences = preferences ?? Preferences()
         self.plans = plans ?? PlanStore(storage: storage)
         self.analyst = analyst
         // The folder was just made, so this can only fail when the disk itself has failed.
@@ -410,11 +410,12 @@ final class AppModel {
     }
 
     private func advance(_ id: ProjectID, to stage: FootageAnalyst.Stage) {
-        queue.advance(id, to: switch stage {
+        let next: ProcessingJob.Stage = switch stage {
         case .listening: .listening
         case .watching: .watching
         case .cutting: .cutting
-        })
+        }
+        queue.advance(id, to: next)
     }
 
     private func finish(_ job: ProcessingJob, _ result: Result<ProjectDocument, Error>) {

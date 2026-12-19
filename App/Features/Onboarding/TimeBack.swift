@@ -133,7 +133,8 @@ private struct WeekScene: View {
         case 4: [-0.57, 0.57, -1.8, 1.8]
         default: [0, -0.94, 0.94, -1.83, 1.83]
         }
-        return Array(zip([.talk, .pour, .bag, .cheers, .think], places))
+        let shots: [DemoReel.Shot] = [.talk, .pour, .bag, .cheers, .think]
+        return zip(shots, places).map { (shot: $0, place: $1) }
     }
 
     private var landing: Double { 0.12 + 0.18 * Double(cards.count - 1) + 0.34 }

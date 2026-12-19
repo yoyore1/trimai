@@ -19,7 +19,8 @@ struct OfferScreen: View {
 
     init(place: Place) {
         self.place = place
-        _reel = State(initialValue: if case .intro(let reel) = place { reel } else { DemoReel() })
+        let reel: DemoReel = if case .intro(let shared) = place { shared } else { DemoReel() }
+        _reel = State(initialValue: reel)
     }
 
     var body: some View {
