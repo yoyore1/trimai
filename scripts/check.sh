@@ -1,10 +1,13 @@
 #!/bin/bash
 # Builds and tests TrimAI on a Mac. GitHub's build machines run this same file.
 #
-#   scripts/check.sh            everything
+#   scripts/check.sh            packages, app and release
 #   scripts/check.sh packages   the edit engine and the video code
-#   scripts/check.sh app        the app, on an iPhone simulator, with screenshots
+#   scripts/check.sh app        the app on a simulated iPhone, and the two videos the coffee demonstration makes
 #   scripts/check.sh release    that nothing private or unfinished is in the version people would get
+#   scripts/check.sh dark       the same screens in dark mode on the biggest iPhone
+#   scripts/check.sh small      on the smallest iPhone, with Reduce Motion on
+#   scripts/check.sh large      with large text
 #
 # Results go to CheckResults/, which Git ignores.
 set -uo pipefail
@@ -33,27 +36,94 @@ packages() {
   done
 }
 
+# The newest simulator with this name. Makes one when the Mac only has newer phones.
 simulator() {
-  local wanted="${TRIM_SIMULATOR:-iPhone 17}"
-  xcrun simctl list devices available | grep -E "^ +$wanted \(" | tail -1 | grep -oE "[0-9A-F-]{36}" ||
-    xcrun simctl list devices available | grep -E "^ +iPhone" | tail -1 | grep -oE "[0-9A-F-]{36}"
+  local found; found="$(xcrun simctl list devices available | grep -E "^ +$1 \(" | tail -1 | grep -oE "[0-9A-F-]{36}")"
+  [ -n "$found" ] || found="$(xcrun simctl create "$1" "$1" 2>/dev/null)"
+  echo "$found"
+}
+
+sample() { [ -f Fixtures/SweetCoffee/raw0.mp4 ] || scripts/setup-sample.sh; }
+
+# Starts the phone and builds at the same time.
+prepare() {
+  xcrun simctl boot "$1" 2>/dev/null
+  sample
+  limit 1500 xcodebuild build-for-testing -project TrimAI.xcodeproj -scheme TrimAI -destination "id=$1" -derivedDataPath "$build/app" >"$results/Build.log" 2>&1
+  local code=$?
+  important <"$results/Build.log"
+  result $code "app build"
+  [ $code -eq 0 ] && xcrun simctl bootstatus "$1" -b >/dev/null
+}
+
+# run <simulator> <name> <what to test...>
+run() {
+  local id="$1" name="$2"; shift 2
+  local only=(); for part in "$@"; do only+=("-only-testing:$part"); done
+  rm -rf "$results/$name.xcresult" "$results/Screenshots/$name"
+  limit 1200 xcodebuild test-without-building -project TrimAI.xcodeproj -scheme TrimAI -destination "id=$id" -derivedDataPath "$build/app" \
+    -resultBundlePath "$results/$name.xcresult" "${only[@]}" >"$results/$name.log" 2>&1
+  local code=$?
+  important <"$results/$name.log"
+  pictures "$name"
+  result $code "$name"
+}
+
+# Takes the pictures out of the results and gives them their names back.
+pictures() {
+  local folder="$results/Screenshots/$1"
+  xcrun xcresulttool export attachments --path "$results/$1.xcresult" --output-path "$folder" >/dev/null 2>&1 || return
+  python3 - "$folder" <<'PYTHON'
+import json, os, re, sys
+folder = sys.argv[1]
+for test in json.load(open(os.path.join(folder, "manifest.json"))):
+    prefix = re.sub(r"\W+", "", test.get("testIdentifier", "").split("/")[-1])
+    for item in test.get("attachments", []):
+        name = re.sub(r"_\d+_[0-9A-F-]{36}", "", item["suggestedHumanReadableName"])
+        os.rename(os.path.join(folder, item["exportedFileName"]), os.path.join(folder, f"{prefix} {name}"))
+os.remove(os.path.join(folder, "manifest.json"))
+PYTHON
+}
+
+# The finished videos, taken off the simulated phone.
+videos() {
+  local app="$build/app/Build/Products/Debug-iphonesimulator/TrimAI.app" folder="$results/Videos"
+  local home; home="$(xcrun simctl get_app_container "$1" "$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")" data)"
+  rm -rf "$folder"; mkdir -p "$folder"
+  find "$home/Library/Application Support/TrimAI/Exports" -name '*.mp4' -exec cp {} "$folder" \;
+  [ "$(cd "$folder" && ls *.mp4 | tr '\n' ' ')" = "Sweet-Coffee-V1-Hook1-Clean.mp4 Sweet-Coffee-V2-Hook2-Captions.mp4 " ]; result $? "both coffee videos were saved"
+  swift scripts/inspect-video.swift "$folder" "$folder"/*.mp4; result $? "both coffee videos open"
 }
 
 app() {
-  local id; id="$(simulator)"
+  local id; id="$(simulator "${TRIM_SIMULATOR:-iPhone 17}")"
   say "App on simulator $id"
-  rm -rf "$results/App.xcresult" "$results/Screenshots"
-  xcodebuild test -project TrimAI.xcodeproj -scheme TrimAI -destination "id=$id" \
-    -derivedDataPath "$build/app" -resultBundlePath "$results/App.xcresult" >"$results/App.log" 2>&1
-  local code=$?
-  important <"$results/App.log"
-  xcrun xcresulttool export attachments --path "$results/App.xcresult" --output-path "$results/Screenshots" >/dev/null 2>&1
-  result $code "app build and tests"
+  prepare "$id" || return
+  run "$id" "Unit" TrimAITests
+  run "$id" "Coffee" TrimAIUITests/CoffeeTests
+  videos "$id"
+  run "$id" "Walkthrough" TrimAIUITests/FirstRunTests TrimAIUITests/ScreenTests
 }
+
+# look <phone> <name> <text size> <light or dark> <reduce motion>
+look() {
+  local id; id="$(simulator "$1")"
+  say "$2 on $1, simulator $id"
+  prepare "$id" || return
+  xcrun simctl ui "$id" content_size "$3"
+  xcrun simctl ui "$id" appearance "$4"
+  xcrun simctl spawn "$id" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$5"
+  run "$id" "$2" TrimAIUITests/CoffeeTests TrimAIUITests/FirstRunTests/testTheWholeFirstRun TrimAIUITests/ScreenTests
+}
+dark() { look "iPhone 17 Pro Max" Dark large dark NO; }
+small() { look "iPhone SE (3rd generation)" Small large light YES; }
+large() { look "iPhone 17" Large accessibility-large light NO; }
 
 release() {
   say "Release build"
-  xcodebuild build -project TrimAI.xcodeproj -scheme TrimAI -configuration Release -sdk iphonesimulator \
+  # With the clip here, this also proves that it's left out.
+  sample
+  limit 1500 xcodebuild build -project TrimAI.xcodeproj -scheme TrimAI -configuration Release -sdk iphonesimulator \
     -destination "generic/platform=iOS Simulator" -derivedDataPath "$build/release" >"$results/Release.log" 2>&1
   local code=$?
   important <"$results/Release.log"
@@ -68,8 +138,8 @@ release() {
 }
 
 case "${1:-all}" in
-  packages|app|release) "$1" ;;
+  packages|app|release|dark|small|large) "$1" ;;
   all) packages; app; release ;;
-  *) echo "Use packages, app or release."; exit 2 ;;
+  *) echo "Use packages, app, release, dark, small or large."; exit 2 ;;
 esac
 exit $failed

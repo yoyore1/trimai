@@ -1,0 +1,91 @@
+import XCTest
+
+/// The app on a simulated iPhone, driven the way a person would.
+@MainActor final class Phone {
+    let app = XCUIApplication()
+    private let test: XCTestCase
+    private var count = 0
+
+    init(_ test: XCTestCase, _ options: [String]) {
+        self.test = test
+        test.continueAfterFailure = false
+        app.launchArguments = options + ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+    }
+
+    static let coffee = ["-TrimFresh", "YES", "-TrimSkipIntro", "YES", "-TrimSample", "YES"]
+
+    subscript(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    @discardableResult
+    func find(_ id: String, within seconds: Double = 12, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let element = self[id]
+        if !element.waitForExistence(timeout: seconds) {
+            snap("missing \(id)")
+            XCTFail("“\(id)” isn’t on screen", file: file, line: line)
+        }
+        return element
+    }
+
+    func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) { press(find(id, file: file, line: line)) }
+
+    /// Finds a button by what it says.
+    func tap(button title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons[title].firstMatch
+        if !button.waitForExistence(timeout: 12) {
+            snap("missing \(title)")
+            XCTFail("There’s no “\(title)” button", file: file, line: line)
+        }
+        press(button)
+    }
+
+    /// For rows, whose label also carries their detail text.
+    func tap(containing text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        if !button.waitForExistence(timeout: 12) {
+            snap("missing \(text)")
+            XCTFail("There’s no button with “\(text)”", file: file, line: line)
+        }
+        press(button)
+    }
+
+    private func press(_ element: XCUIElement) {
+        for _ in 0..<4 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        element.tap()
+    }
+
+    /// The switch itself sits at the end of its row.
+    func flip(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = app.switches.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 12), "There’s no “\(title)” switch", file: file, line: line)
+        let before = row.value as? String
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        settle(0.5)
+        XCTAssertNotEqual(row.value as? String, before, "“\(title)” didn’t switch", file: file, line: line)
+    }
+
+    /// Waits until a label contains some text, because playback and saving take a moment.
+    func expect(_ id: String, says text: String, within seconds: Double = 12, file: StaticString = #filePath, line: UInt = #line) {
+        let element = find(id, file: file, line: line)
+        let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
+        if XCTWaiter.wait(for: [wait], timeout: seconds) != .completed {
+            snap("wrong \(id)")
+            XCTFail("“\(id)” says “\(element.label)”, not “\(text)”", file: file, line: line)
+        }
+    }
+
+    func expect(button title: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.buttons[title].firstMatch.waitForExistence(timeout: 12), "There’s no “\(title)” button", file: file, line: line)
+    }
+
+    /// Keeps a picture with the test results.
+    func snap(_ name: String) {
+        count += 1
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = String(format: "%02d ", count) + name
+        picture.lifetime = .keepAlways
+        test.add(picture)
+    }
+
+    func settle(_ seconds: Double = 0.7) { Thread.sleep(forTimeInterval: seconds) }
+}

@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [packages, app, release]
+        part: [packages, app, release, dark, small, large]
     name: ${{ matrix.part }}
     runs-on: macos-26
     timeout-minutes: 45
@@ -29,4 +29,5 @@ jobs:
           path: |
             CheckResults/*.log
             CheckResults/Screenshots
+            CheckResults/Videos
           retention-days: 7

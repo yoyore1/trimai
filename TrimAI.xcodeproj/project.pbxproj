@@ -8,9 +8,11 @@
 
 		7A1D00000000000000000016 /* TrimCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1D00000000000000000014 /* TrimCore */; };
 		7A1D00000000000000000017 /* TrimMedia in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1D00000000000000000015 /* TrimMedia */; };
+		7A1D00000000000000000033 /* TestClip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1D00000000000000000032 /* TestClip.swift */; };
 		7A1D00000000000000000007 /* TrimAI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TrimAI.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A1D00000000000000000008 /* TrimAITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TrimAITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A1D00000000000000000009 /* TrimAIUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TrimAIUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A1D00000000000000000032 /* TestClip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TestClip.swift; path = Packages/TrimMedia/Tests/TrimMediaTests/TestClip.swift; sourceTree = SOURCE_ROOT; };
 		7A1D0000000000000000000F /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		7A1D00000000000000000011 /* Signing.example.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.example.xcconfig; sourceTree = "<group>"; };
 		7A1D00000000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -48,6 +50,7 @@
 				7A1D0000000000000000000C,
 				7A1D0000000000000000000D,
 				7A1D00000000000000000031,
+				7A1D00000000000000000032,
 				7A1D0000000000000000000E,
 				7A1D00000000000000000003,
 			);
@@ -212,6 +215,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7A1D00000000000000000033,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

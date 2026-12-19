@@ -296,10 +296,9 @@ private struct Journey: View, Animatable {
         VStack(spacing: 4) {
             VStack(spacing: 5) {
                 Text(total).trimType(.display, size: 51).foregroundStyle(Palette.action).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).titleSizeLimit()
-                    .accessibilityIdentifier("saved-total")
                 Text("back in a \(["week", "month", "year"][max(Int(place.rounded()), 1) - 1])").trimType(.body, size: 19).foregroundStyle(Palette.dim)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .combine).accessibilityIdentifier("saved-total")
             chart.frame(height: chartHeight).accessibilityHidden(true)
             HStack(spacing: 6) { ForEach(1...3, id: \.self, content: choice) }.frame(maxWidth: 380)
         }

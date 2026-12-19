@@ -54,7 +54,7 @@ struct OfferScreen: View {
         .task { await app.plans.refresh() }
         // Also covers a purchase approved later by a parent, and someone who already has a plan.
         .onChange(of: app.plans.plan.isUsable(at: Date()), initial: true) { _, isUsable in if isUsable { leave() } }
-        .accessibilityIdentifier("offer")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("offer")
     }
 
     private var isSheet: Bool { if case .sheet = place { true } else { false } }

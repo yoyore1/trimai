@@ -62,7 +62,7 @@ struct BriefSheet: View {
             actions(result).padding(.leading, 38)
         }
         .padding(.vertical, 12).rowLine()
-        .accessibilityIdentifier("check-\(result.requirement.id)")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("check-\(result.requirement.id)")
     }
 
     private func symbol(_ status: RequirementStatus) -> String {
