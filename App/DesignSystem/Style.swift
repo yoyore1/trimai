@@ -15,6 +15,8 @@ enum Palette {
     static let card = dynamic(0xFFFFFF, 0x22232B)
     static let well = dynamic(0xF3F1ED, 0x2E2F38)
     static let soft = dynamic(0xECEAE7, 0x2E2F38)
+    /// The chosen option, which has to stand out from the track around it.
+    static let raised = dynamic(0xFFFFFF, 0x4B4D5A)
     static let dim = dynamic(0x6A686B, 0xB8B5BA)
     static let hairline = dynamic(0xE6E3DF, 0x34353E)
     static let peach = dynamic(0xFFE2CC, 0x4B2A17)

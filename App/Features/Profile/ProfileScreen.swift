@@ -79,7 +79,7 @@ struct PlanCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(app.minutesText).trimType(.small).foregroundStyle(Color(hex: 0xE0DCDA)).multilineTextAlignment(.leading)
                     Spacer()
-                    Text(app.plans.plan.isUsable(at: Date()) ? "Manage" : "See plan").trimType(.smallBold)
+                    Text(app.plans.plan.isUsable(at: Date()) ? "Manage" : "See plan").trimType(.bodyBold)
                 }
             }
             .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 18)

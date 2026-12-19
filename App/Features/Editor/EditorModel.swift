@@ -200,6 +200,14 @@ extension SourceSegment {
     }
 }
 
+extension SourceMaterial {
+    /// Everything said in one take, with the pauses in it left out.
+    func label(ofTake id: SegmentID) -> String {
+        let words = transcript(ofTake: id)
+        return words.isEmpty ? segment(id)?.label ?? "" : "“\(words)”"
+    }
+}
+
 extension MomentReport {
     var statusText: String {
         switch status {

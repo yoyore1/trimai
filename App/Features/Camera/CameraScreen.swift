@@ -294,7 +294,7 @@ private struct CameraBlocked: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Image("TrimPipListening").resizable().scaledToFit().frame(height: 140).accessibilityHidden(true)
+            Image("TrimPipListening").resizable().scaledToFit().padding(13).frame(width: 140, height: 140).background(Color(hex: 0xFFB480), in: .circle).accessibilityHidden(true)
             Text(title).trimType(.sheet).foregroundStyle(.white).accessibilityAddTraits(.isHeader).accessibilityIdentifier("camera-blocked")
             Text(detail).trimType(.body).foregroundStyle(.white.opacity(0.8)).lineSpacing(2)
             VStack(spacing: 10) {

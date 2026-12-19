@@ -33,7 +33,7 @@ struct PreferencesScreen: View {
                 ToggleRow("Countdown", detail: "Three seconds before filming starts", token: Token("timer"), isOn: $preferences.hasCountdown)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Script size").trimType(.bodyBold).foregroundStyle(Palette.text)
-                    Slider(value: $preferences.scriptSize, in: 16...37, step: 3) { Text("Script size") }.tint(Palette.apricot)
+                    TrackSlider("Script size", value: $preferences.scriptSize, in: 16...37, step: 3)
                     Text("I stopped buying coffee out.").trimType(.section, size: preferences.scriptSize).foregroundStyle(Palette.brightMint)
                         .frame(maxWidth: .infinity, minHeight: 54).padding(10)
                         .background(Color(hex: 0x191619), in: .rect(cornerRadius: 14, style: .continuous)).accessibilityHidden(true)
@@ -127,7 +127,7 @@ struct StorageScreen: View {
 
     private func amount(_ title: String, _ detail: String, _ bytes: Int64?) -> some View {
         RowLabel(token: nil, title: title, detail: detail) {
-            if let bytes { Text(bytes.formatted(.byteCount(style: .file))).trimType(.small).foregroundStyle(Palette.dim).monospacedDigit() }
+            if let bytes { Text(bytes.formatted(.byteCount(style: .file, spellsOutZero: false))).trimType(.small).foregroundStyle(Palette.dim).monospacedDigit() }
         }
         .rowLine()
     }

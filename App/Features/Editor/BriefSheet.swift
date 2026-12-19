@@ -132,8 +132,9 @@ struct BriefSheet: View {
     }
 
     private func restoring(_ evidence: SpokenEvidence) -> EditOperation {
-        if let group = editor.material.takeGroup(containing: evidence.segmentID), editor.state.chosenTakes[group.id] != evidence.segmentID {
-            return .chooseTake(group: group.id, take: evidence.segmentID)
+        if let take = editor.material.take(including: evidence.segmentID), let group = editor.material.takeGroup(containing: take),
+           editor.state.chosenTakes[group.id] != take {
+            return .chooseTake(group: group.id, take: take)
         }
         return .restoreRange(evidence.segmentID)
     }

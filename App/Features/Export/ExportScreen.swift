@@ -12,38 +12,53 @@ struct ExportScreen: View {
     @State private var work = Work.ready
     @State private var task: Task<Void, Never>?
     @State private var size: CGSize?
+    @State private var belowHeight: CGFloat = 190
 
     var body: some View {
         if let project = app.project(id) {
-            Page(title: "Export") { content(project) } footer: { footer(project) }
-                .onDisappear { task?.cancel() }
-                .task(id: project.state) { size = try? await CutRenderer.render(app.plan(for: project)).size }
+            VStack(spacing: 0) {
+                ScreenHeader(title: "Export") { ProjectOptions(project: project) }
+                GeometryReader { space in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            // The video gets whatever room the rest leaves.
+                            MiniPlayer(plan: app.plan(for: project), height: max(240, space.size.height - belowHeight - 22)).padding(.top, 8).padding(.bottom, 14)
+                            details(project).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { belowHeight = $0 }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                    .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
+                }
+                footer(project).padding(.horizontal, 20).padding(.bottom, 8)
+            }
+            .background(Palette.canvas.ignoresSafeArea())
+            .onDisappear { task?.cancel() }
+            .task(id: project.state) { size = try? await CutRenderer.render(app.plan(for: project)).size }
         }
     }
 
     private var isRendering: Bool { if case .rendering = work { true } else { false } }
 
-    @ViewBuilder private func content(_ project: ProjectDocument) -> some View {
-        MiniPlayer(plan: app.plan(for: project), height: 330).padding(.bottom, 14)
-        Text("\(project.title) · V\(project.version.number)").trimType(.section).foregroundStyle(Palette.text)
-            .frame(maxWidth: .infinity).multilineTextAlignment(.center)
-        Text(details(project)).trimType(.small).foregroundStyle(Palette.dim).monospacedDigit().frame(maxWidth: .infinity)
-            .padding(.top, 3).padding(.bottom, 16)
-
-        Segments(options: [(false, "Clean video"), (true, "With captions")], selection: captions(project)).disabled(isRendering)
-        Text(project.state.captions.isOn ? "Captions are part of the picture. The sound and cuts stay the same."
-             : "Your edit with nothing added: no captions, music, logo or watermark.")
-            .trimType(.small).foregroundStyle(Palette.dim).padding(.top, 9).padding(.bottom, 14)
-
-        if project.state.brief != nil {
-            let open = project.briefResults.filter(\.needsAttention)
-            ListBox {
-                ActionRow(open.isEmpty ? "Brief checked" : open.count == 1 ? open[0].requirement.title : "\(open.count) things to check",
-                          detail: open.isEmpty ? "Everything was found, or checked by you" : "Review this before you send it",
-                          token: Token(image: "TrimScout", tint: .lilac)) { dismiss() }
+    private func details(_ project: ProjectDocument) -> some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("\(project.title) · V\(project.version.number)").trimType(.bodyBold).foregroundStyle(Palette.text)
+                Spacer(minLength: 0)
+                Text(measurements(project)).trimType(.small).foregroundStyle(Palette.dim).monospacedDigit()
             }
+            Segments(options: [(false, "Clean video"), (true, "With captions")], selection: captions(project)).disabled(isRendering)
+            if project.state.brief != nil {
+                let results = project.briefResults
+                let open = results.filter(\.needsAttention)
+                ListBox {
+                    ActionRow(open.isEmpty ? "Brief checked" : open.count == 1 ? open[0].requirement.title : "\(open.count) things to check",
+                              detail: open.isEmpty ? "\(results.count) of \(TimeText.count(results.count, "requirement")) met" : "Review this before you send it",
+                              token: Token(image: "TrimScout", tint: .lilac, size: 35)) { dismiss() }
+                }
+            }
+            if case .failed(let reason) = work { Notice(text: reason) }
         }
-        if case .failed(let reason) = work { Notice(text: reason).padding(.top, 14) }
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder private func footer(_ project: ProjectDocument) -> some View {
@@ -57,14 +72,18 @@ struct ExportScreen: View {
                 Button("See saved version") { app.path.append(.saved(id, saved.id)) }.buttonStyle(.primary)
             } else {
                 let hasProblem = project.briefResults.contains(where: \.needsAttention)
-                Button(hasProblem ? "Save anyway" : "Save version \(project.version.number)") { save(project) }
-                    .buttonStyle(.primary).accessibilityIdentifier("save-version")
+                Button { save(project) } label: {
+                    Label(hasProblem ? "Save anyway" : "Save version \(project.version.number)", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.primary).accessibilityIdentifier("save-version")
+                Text(project.state.captions.isOn ? "Captions become part of the picture." : "No captions, music, logo or watermark.")
+                    .trimType(.small).foregroundStyle(Palette.dim).multilineTextAlignment(.center)
             }
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
-    private func details(_ project: ProjectDocument) -> String {
+    private func measurements(_ project: ProjectDocument) -> String {
         let length = TimeText.clock(project.timeline.duration)
         return size.map { "\(length) · \(Int(min($0.width, $0.height)))p" } ?? length
     }
@@ -187,7 +206,7 @@ struct SavedScreen: View {
     private func summary(_ record: ExportRecord, number: Int) -> some View {
         VStack(spacing: 6) {
             Image("TrimPipCoffee").resizable().scaledToFit().frame(height: 170).accessibilityHidden(true)
-            Text("Version \(number) saved!").trimType(.sheet).foregroundStyle(Palette.text)
+            Text("Version \(number) saved!").trimType(.screen).foregroundStyle(Palette.text).titleSizeLimit()
                 .accessibilityAddTraits(.isHeader).accessibilityIdentifier("saved-title")
             Text(record.fileName).trimType(.smallBold).foregroundStyle(Palette.text).accessibilityIdentifier("file-name")
             Text("\(TimeText.clock(record.duration)) · Kept in TrimAI").trimType(.small).foregroundStyle(Palette.dim)

@@ -23,10 +23,13 @@ struct ProofScreen: View {
                         Text(words.detail).trimType(.body).foregroundStyle(Palette.dim).lineSpacing(2)
                     }
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 8).padding(.bottom, 14)
-                    picture(project).frame(height: min(max(height * 0.42, 190), 320))
-                    status(words.status, words.helper, project).padding(.top, 10).padding(.bottom, 8)
-                    strip(project).frame(height: 46).padding(.bottom, 14)
+                    picture(project).frame(height: min(max(height * 0.5, 200), 330))
+                        .overlay(alignment: .bottom) { status(words.status, words.helper, project).padding(.bottom, 12).allowsHitTesting(false) }
+                        .padding(.bottom, 10)
+                    strip(project).frame(height: 50).padding(.bottom, 13)
                     controls(project)
+                    Text("Silent sample · Tap play to see the change").trimType(.caption).foregroundStyle(Palette.dim)
+                        .frame(maxWidth: .infinity).padding(.top, 11)
                     Spacer(minLength: 0)
                 }
             } footer: {
@@ -98,13 +101,19 @@ struct ProofScreen: View {
                 }
                 .frame(width: space.size.width, height: tall).offset(y: -(tall - space.size.height) * 0.39)
             }
-            .overlay { if !player.isPlaying { PlayMark(size: 49) } }
+            .overlay(alignment: .topTrailing) {
+                if pain != .lines {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 17)).foregroundStyle(.white)
+                        .frame(width: 44, height: 44).background(Color(hex: 0x15161C).opacity(0.73), in: .circle).padding(12)
+                }
+            }
+            .overlay { if pain == .lines, !player.isPlaying { PlayMark(size: 49) } }
             .overlay(alignment: .top) { if pain == .lines { script(project) } }
             .overlay(alignment: .topLeading) { if pain != .lines { length(project).padding(12) } }
             .overlay(alignment: .bottom) {
                 if pain != .lines, let caption = caption(project) {
                     Text(caption).trimType(.action).foregroundStyle(.white).padding(.horizontal, 11).padding(.vertical, 5)
-                        .background(Color(hex: 0x171517).opacity(0.92), in: .rect(cornerRadius: 9, style: .continuous)).padding(.bottom, 14)
+                        .background(Color(hex: 0x171517).opacity(0.92), in: .rect(cornerRadius: 9, style: .continuous)).padding(.bottom, 62)
                 }
             }
             .background(Palette.surround).clipShape(.rect(cornerRadius: 23, style: .continuous))
@@ -145,15 +154,15 @@ struct ProofScreen: View {
     private func status(_ text: String, _ helper: String, _ project: ProjectDocument) -> some View {
         let isWrong = pain == .brief && project.briefResults.contains(where: \.needsAttention)
         return HStack(spacing: 8) {
-            Image(helper).resizable().scaledToFit().frame(width: 30, height: 32).accessibilityHidden(true)
-            Text(text).trimType(.bodyBold).foregroundStyle(Palette.text).contentTransition(.opacity).accessibilityIdentifier("proof-status")
-            Spacer()
-            Image(systemName: isWrong ? "exclamationmark.circle.fill" : "checkmark.circle.fill").font(.system(size: 19))
-                .foregroundStyle(isWrong ? Palette.critical : Palette.onMint).accessibilityHidden(true)
+            Image(helper).resizable().scaledToFit().padding(4).frame(width: 34, height: 34).background(Color(hex: 0xFFF3E6), in: .circle).accessibilityHidden(true)
+            Text(text).trimType(.bodyBold, size: 15).foregroundStyle(.white).contentTransition(.opacity).accessibilityIdentifier("proof-status")
+            Image(systemName: isWrong ? "exclamationmark" : "checkmark").font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Palette.apricot).accessibilityHidden(true)
         }
+        .padding(.leading, 5).padding(.trailing, 14).padding(.vertical, 5).background(Color(hex: 0x15161C).opacity(0.86), in: .capsule)
     }
 
-    /// The cut as a row of scenes. The one being decided is ringed, and a gap shows where a missing one would go.
+    /// The cut as a row of scenes. The one being decided stands out, and a gap shows where a missing one would go.
     private func strip(_ project: ProjectDocument) -> some View {
         GeometryReader { space in
             let slots = reel.slots(in: project)
@@ -167,9 +176,9 @@ struct ProofScreen: View {
                         if isIn { FrameImage(url: reel.clip, time: reel.time(of: segment.id), height: 60) } else { Palette.well }
                     }
                     .overlay { if !isIn { Image(systemName: pain == .brief ? "questionmark" : "scissors").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.dim) } }
-                    .clipShape(shape)
+                    .clipShape(shape).opacity(segment.id == focus || !isIn ? 1 : 0.55)
                     .overlay {
-                        if segment.id == focus { shape.strokeBorder(isIn ? Palette.brightMint : Palette.apricot, style: StrokeStyle(lineWidth: 3, dash: isIn ? [] : [5, 4])) }
+                        if segment.id == focus { shape.strokeBorder(isIn ? Palette.action : Palette.apricot, style: StrokeStyle(lineWidth: isIn ? 2.5 : 3, dash: isIn ? [] : [5, 4])) }
                     }
                     .frame(width: max((space.size.width - 4 * Double(slots.count - 1)) * segment.range.duration.seconds / total, 20))
                 }
@@ -187,14 +196,14 @@ struct ProofScreen: View {
             let pour = SegmentID(DemoReel.Shot.pour.rawValue)
             let seconds = Int((project.material.segment(pour)?.range.duration.seconds ?? 0).rounded())
             HStack(spacing: 10) {
-                choice("Keep pour", "lock.fill", isOn: isIn) { change([.keepRange(pour)]) }
+                choice("Keep pour", "lock", isOn: isIn) { change([.keepRange(pour)]) }
                 choice("Cut \(seconds) sec", "scissors", isOn: !isIn) { change([.unlock(pour), .removeRange(pour)]) }
             }
         case .bestTake:
             if let group = project.material.opening {
                 HStack(spacing: 10) {
                     ForEach(Array(group.takes.enumerated()), id: \.element) { index, take in
-                        choice("Hook \(index + 1)", "quote.opening", isOn: project.state.chosenTakes[group.id] == take) { change([.chooseTake(group: group.id, take: take)]) }
+                        choice("Hook \(index + 1)", "square.3.layers.3d", isOn: project.state.chosenTakes[group.id] == take) { change([.chooseTake(group: group.id, take: take)]) }
                     }
                 }
             }
@@ -218,9 +227,9 @@ struct ProofScreen: View {
 
     private func choice(_ title: String, _ symbol: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button { if !isOn { action() } } label: {
-            Label(title, systemImage: symbol).trimType(.bodyBold).foregroundStyle(isOn ? Palette.onMint : Palette.text)
-                .frame(maxWidth: .infinity, minHeight: 49).background(isOn ? Palette.mint : Palette.card, in: .rect(cornerRadius: 15, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(isOn ? Palette.onMint.opacity(0.4) : Palette.hairline) }
+            Label(title, systemImage: symbol).trimType(.bodyBold).foregroundStyle(isOn ? Palette.onPeach : Palette.text)
+                .frame(maxWidth: .infinity, minHeight: 49).background(isOn ? Palette.peach : Palette.soft, in: .rect(cornerRadius: 15, style: .continuous))
+                .overlay { if isOn { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Palette.action, lineWidth: 1.5) } }
         }
         .buttonStyle(.press).accessibilityAddTraits(isOn ? .isSelected : [])
     }

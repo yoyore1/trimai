@@ -4,11 +4,11 @@ import TrimCore
 extension FilmType {
     var words: (title: String, detail: String, symbol: String, tint: Token.Tint) {
         switch self {
-        case .ugc: ("UGC & brand deals", "Product demos, reviews, ads", "bag.fill", .peach)
-        case .talking: ("Talking to camera", "Shorts, Reels, stories", "person.wave.2.fill", .mint)
-        case .howTo: ("How-to videos", "Tutorials and walkthroughs", "list.number", .butter)
-        case .business: ("Business & education", "Demos, coaching, courses", "graduationcap.fill", .lilac)
-        case .mix: ("A mix of things", "A little of everything", "sparkles", .neutral)
+        case .ugc: ("UGC & brand deals", "Product demos, reviews, ads", "movieclapper", .peach)
+        case .talking: ("Talking to camera", "Shorts, Reels, stories", "mic", .mint)
+        case .howTo: ("How-to videos", "Tutorials and walkthroughs", "book", .lilac)
+        case .business: ("Business & education", "Demos, coaching, courses", "briefcase", .butter)
+        case .mix: ("A mix of things", "A little of everything", "square.3.layers.3d", .neutral)
         }
     }
 
@@ -51,7 +51,7 @@ struct FilmQuestion: View {
     var body: some View {
         IntroPage(place: .question(1)) { height in
             VStack(spacing: 0) {
-                art.frame(height: min(max(height * 0.2, 76), 150)).padding(.top, 4)
+                art.frame(height: height < 600 ? 84 : min(height * 0.2, 132)).padding(.top, 4)
                 IntroTitle(Text("What do you film?"), detail: "Pip will use your answer to set up your first edit.").padding(.top, 14).padding(.bottom, 18)
                 VStack(spacing: 9) {
                     ForEach(FilmType.allCases, id: \.self) { film in
@@ -77,27 +77,31 @@ struct FilmQuestion: View {
         app.intro.choose(film: film)
     }
 
+    /// Pip between two strips of film.
     private var art: some View {
         GeometryReader { space in
-            let card = space.size.height * 0.52
+            let height = space.size.height
             ZStack {
                 if reel.isAvailable {
-                    ForEach(Array([DemoReel.Shot.bag, .pour, .talk, .glass].enumerated()), id: \.offset) { index, shot in
-                        let side = index < 2 ? -1.0 : 1.0
-                        let isOuter = index == 0 || index == 3
-                        ShotImage(reel: reel, shot: shot, height: 110).frame(width: card, height: card * 1.32)
-                            .clipShape(.rect(cornerRadius: 12, style: .continuous))
-                            .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white, lineWidth: 3) }
-                            .shadow(color: .black.opacity(0.1), radius: 6, y: 3)
-                            .rotationEffect(.degrees(side * (isOuter ? 15 : 7)))
-                            .offset(x: side * card * (isOuter ? 1.62 : 0.84), y: isOuter ? card * 0.16 : 0)
-                    }
+                    strip([.bag, .pour], height: height * 0.45).rotationEffect(.degrees(-12)).offset(x: -height * 0.68, y: height * 0.05)
+                    strip([.laugh, .glass], height: height * 0.45).rotationEffect(.degrees(10)).offset(x: height * 0.68, y: height * 0.05)
                 }
-                Image("TrimPipDirector").resizable().scaledToFit().frame(height: space.size.height)
+                Image("TrimPipDirector").resizable().scaledToFit().frame(height: height)
             }
-            .frame(width: space.size.width, height: space.size.height)
+            .frame(width: space.size.width, height: height)
         }
         .accessibilityHidden(true)
+    }
+
+    private func strip(_ shots: [DemoReel.Shot], height: CGFloat) -> some View {
+        HStack(spacing: 3) {
+            ForEach(shots, id: \.self) { shot in
+                ShotImage(reel: reel, shot: shot, height: 90).frame(width: height * 0.78, height: height - 8)
+                    .clipShape(.rect(cornerRadius: 8, style: .continuous))
+            }
+        }
+        .padding(4).background(Color(hex: 0x25252B), in: .rect(cornerRadius: 12, style: .continuous))
+        .shadow(color: Color(hex: 0x603319).opacity(0.12), radius: 6, y: 5)
     }
 }
 
@@ -108,12 +112,13 @@ struct PainQuestion: View {
         let film = app.intro.film ?? .mix
         IntroPage(place: .question(2)) { height in
             VStack(spacing: 0) {
-                HStack(alignment: .bottom, spacing: -6) {
-                    Image("TrimCue").resizable().scaledToFit().frame(height: min(height * 0.12, 84))
-                    Image("TrimPipListening").resizable().scaledToFit().frame(height: min(height * 0.2, 148)).zIndex(1)
-                    Image("TrimScout").resizable().scaledToFit().frame(height: min(height * 0.13, 92))
+                let size: CGFloat = height < 600 ? 84 : min(height * 0.18, 122)
+                HStack(spacing: -size * 0.07) {
+                    face("TrimCue", 0xBAF7E4, size: size * 0.77)
+                    face("TrimPipListening", 0xFFB480, size: size).zIndex(1)
+                    face("TrimScout", 0xDACCFF, size: size * 0.77)
                 }
-                .accessibilityHidden(true).padding(.top, 4)
+                .accessibilityHidden(true).padding(.top, 10)
                 IntroTitle(Text("What slows you down?"), detail: film.painQuestion).padding(.top, 14).padding(.bottom, 20)
                 VStack(spacing: 10) {
                     ForEach(film.painOrder, id: \.self) { pain in
@@ -133,12 +138,18 @@ struct PainQuestion: View {
         .background { WarmGlow() }
     }
 
+    private func face(_ image: String, _ colour: UInt32, size: CGFloat) -> some View {
+        Image(image).resizable().scaledToFit().padding(size * 0.09).frame(width: size, height: size)
+            .background(Color(hex: colour), in: .circle).overlay { Circle().strokeBorder(.white, lineWidth: 4) }
+            .shadow(color: Color(hex: 0x6E4120).opacity(0.1), radius: 6, y: 4)
+    }
+
     private func words(_ pain: EditingPain, _ film: FilmType) -> (String, String, String, Token.Tint) {
         switch pain {
         case .deadAir: ("Cutting dead air", film == .talking ? "Keep your natural rhythm." : "Keep the important quiet shots.", "scissors", .peach)
-        case .bestTake: ("Picking the best take", "Try the other opening in one tap.", "square.on.square", .butter)
-        case .lines: ("Forgetting my lines", "Put the script right by the lens.", "text.bubble.fill", .mint)
-        case .brief: ("Checking the brief", "Find a missing line before delivery.", "checklist", .lilac)
+        case .bestTake: ("Picking the best take", "Try the other opening in one tap.", "movieclapper", .neutral)
+        case .lines: ("Forgetting my lines", "Put the script right by the lens.", "character.cursor.ibeam", .mint)
+        case .brief: ("Checking the brief", "Find a missing line before delivery.", "list.clipboard", .lilac)
         }
     }
 }
@@ -173,7 +184,7 @@ struct WorkloadQuestion: View {
                     HStack {
                         Text("Editing time per video").trimType(.bodyBold)
                         Spacer()
-                        Text("\(Int(minutes)) min").trimType(.action).monospacedDigit().accessibilityIdentifier("minutes")
+                        Text("\(Int(minutes)) min").trimType(.action).monospacedDigit().foregroundStyle(Palette.action).accessibilityIdentifier("minutes")
                     }
                     .foregroundStyle(Palette.text)
                     slider($minutes, EditingEstimate.minuteLimits, step: 5, "Editing minutes per video", from: "5 min", to: "3 hours")
@@ -193,8 +204,8 @@ struct WorkloadQuestion: View {
             }
         } footer: {
             VStack(spacing: 3) {
-                Button("See my time breakdown", action: accept).buttonStyle(.primary).accessibilityIdentifier("see-breakdown")
-                Button("Skip the estimate") { app.intro.skip() }.buttonStyle(LinkButtonStyle(colour: Palette.dim))
+                Button(action: accept) { Label("See my time breakdown", systemImage: "waveform") }.buttonStyle(.primary).accessibilityIdentifier("see-breakdown")
+                Button("Skip the estimate") { app.intro.skip() }.buttonStyle(LinkButtonStyle(colour: Palette.text))
             }
         }
         .onAppear {
@@ -225,7 +236,7 @@ struct WorkloadQuestion: View {
 
     private func slider(_ value: Binding<Double>, _ limits: ClosedRange<Int>, step: Double, _ label: String, from: String, to: String) -> some View {
         VStack(spacing: 0) {
-            Slider(value: value, in: Double(limits.lowerBound)...Double(limits.upperBound), step: step) { Text(label) }.tint(Palette.apricot)
+            TrackSlider(label, value: value, in: Double(limits.lowerBound)...Double(limits.upperBound), step: step)
             HStack { Text(from); Spacer(); Text(to) }.trimType(.caption).foregroundStyle(Palette.dim).accessibilityHidden(true)
         }
     }

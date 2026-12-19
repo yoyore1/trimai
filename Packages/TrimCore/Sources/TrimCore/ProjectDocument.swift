@@ -146,7 +146,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         if let anchor {
             let slot = material.takeGroup(containing: anchor).map { TimelineSlot.takes($0.id) } ?? .segment(anchor)
             guard let index = next.order.firstIndex(of: slot) else { throw EditError.notInCut(anchor) }
-            position = index + 1
+            position = EditState.end(ofSlotAt: index, in: next.order, material: material)
         }
         next.order.insert(contentsOf: segments.map { .segment($0.id) }, at: position)
         for segment in segments where segment.kind != .silence {

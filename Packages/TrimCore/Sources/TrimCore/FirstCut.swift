@@ -185,7 +185,7 @@ public enum FirstCutBuilder {
     /// Recognisers sometimes return words that overlap or have no length.
     private static func tidy(_ words: [HeardWord], in selection: MediaRange) -> [HeardWord] {
         var cursor = selection.start
-        return words.sorted { $0.range.start < $1.range.start }.compactMap { word in
+        return joiningPunctuation(words).sorted { $0.range.start < $1.range.start }.compactMap { word in
             let start = max(word.range.start, cursor)
             let end = min(max(word.range.end, start + .milliseconds(20)), selection.end)
             let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -195,13 +195,25 @@ public enum FirstCutBuilder {
         }
     }
 
+    /// A full stop can arrive as a word of its own, timed with the next line. It belongs to the word before it.
+    private static func joiningPunctuation(_ words: [HeardWord]) -> [HeardWord] {
+        words.reduce(into: []) { joined, word in
+            let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.allSatisfy({ ".,!?;:…".contains($0) }) else { joined.append(word); return }
+            guard let last = joined.popLast() else { return }
+            let isMarked = last.text.last.map { ".,!?;:…".contains($0) } ?? true
+            joined.append(HeardWord(text: isMarked ? last.text : last.text + text, range: last.range, confidence: last.confidence))
+        }
+    }
+
     private static func phraseGroups(_ words: [HeardWord], tuning: CutTuning) -> [[HeardWord]] {
         let shortened: Set<String> = ["mr.", "mrs.", "ms.", "dr.", "vs.", "st.", "no.", "e.g.", "i.e.", "etc."]
-        return words.reduce(into: []) { groups, word in
+        let breaks = Speech.hiddenBreaks(in: words)
+        return words.enumerated().reduce(into: []) { groups, item in
+            let (index, word) = item
             guard let last = groups.last?.last else { groups.append([word]); return }
-            let hasStop = last.text.last.map { ".!?".contains($0) } ?? false
-            let endsSentence = hasStop && last.text.count > 2 && !shortened.contains(last.text.lowercased())
-            if endsSentence || word.range.start - last.range.end >= tuning.phraseGap {
+            let endsSentence = SpokenText.endsSentence(last.text) && last.text.count > 2 && !shortened.contains(last.text.lowercased())
+            if endsSentence || breaks.contains(index) || word.range.start - last.range.end >= tuning.phraseGap {
                 groups.append([word])
             } else {
                 groups[groups.count - 1].append(word)
@@ -304,9 +316,22 @@ public enum FirstCutBuilder {
         for (group, found) in zip(groups, finder.groups) { chosen[group.id] = phrases[found.chosen].segment }
         var order: [TimelineSlot] = []
         var placed: Set<TimelineSlot> = []
+        // A take can be filmed in several pieces. They stay right behind it, wherever the take ends up.
+        let place = Dictionary(uniqueKeysWithValues: segments.enumerated().map { ($1.id, $0) })
+        func rest(of take: Int) -> ArraySlice<SourceSegment> {
+            guard let last = finder.pieces[take]?.last, let first = place[phrases[take].segment], let end = place[phrases[last].segment] else { return [] }
+            return segments[(first + 1)..<(end + 1)]
+        }
+        let takes = zip(groups, finder.groups).map { group, found in (group.id, found.takes.flatMap(rest)) }
+        let following = Dictionary(uniqueKeysWithValues: takes)
         for segment in segments {
-            let slot = material.takeGroup(containing: segment.id).map { TimelineSlot.takes($0.id) } ?? .segment(segment.id)
-            if placed.insert(slot).inserted { order.append(slot) }
+            guard let group = material.takeGroup(containing: segment.id) else {
+                if placed.insert(.segment(segment.id)).inserted { order.append(.segment(segment.id)) }
+                continue
+            }
+            guard placed.insert(.takes(group.id)).inserted else { continue }
+            order.append(.takes(group.id))
+            for piece in following[group.id] ?? [] where placed.insert(.segment(piece.id)).inserted { order.append(.segment(piece.id)) }
         }
 
         var state = EditState(order: order, chosenTakes: chosen, brief: brief)

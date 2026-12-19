@@ -51,7 +51,9 @@ private struct NewestOnly: Listening {
         print("SPEECH: \(String(format: "%.1f s became %.1f s", duration.seconds, project.timeline.duration.seconds))")
         #expect(project.timeline.duration < duration - .seconds(4))
         let kept = project.timeline.keptWords(in: project.material).map { SpokenText.tokens($0.word.text).joined() }.joined(separator: " ")
-        #expect(!kept.contains("wait"))
+        // It's often heard as "weight". Either way it's muttering between two tries at the same line.
+        #expect(!kept.contains("wait") && !kept.contains("weight"))
+        #expect(project.material.segments.allSatisfy { !$0.transcript.hasPrefix(".") })
         #expect(kept.contains("lattes"))
         #expect(project.timeline.clippedWords(in: project.material).isEmpty)
     }

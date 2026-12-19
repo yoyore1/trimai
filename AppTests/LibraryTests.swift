@@ -32,9 +32,13 @@ import TrimMedia
         try app.startCutting()
         #expect(app.draft == Draft())
         try await eventually("The first cut never arrived") { app.projects.count == 1 }
-        let project = try #require(app.projects.first)
+        var project = try #require(app.projects.first)
         #expect(app.queue.jobs.isEmpty)
-        #expect(project.timeline.duration < .seconds(9) && !project.captionLines.isEmpty)
+        #expect(project.timeline.duration < .seconds(9))
+        // Captions start off, and have every kept word once they're on.
+        #expect(project.captionLines.isEmpty)
+        try project.apply([.setCaptions(true)], summary: "Turned captions on")
+        #expect(project.captionLines.map(\.text).joined(separator: " ").contains("the whole trick"))
         #expect(app.missingFootage(in: project).isEmpty)
     }
 

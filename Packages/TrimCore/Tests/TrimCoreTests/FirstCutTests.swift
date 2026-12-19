@@ -302,6 +302,76 @@ extension FirstCut {
         #expect(cut.heard == "This little bottle changed my whole routine. I use it every night.")
     }
 
+    /// Some recognisers hand back a full stop as a word of its own, timed with the next line.
+    @Test func looseFullStopsJoinTheWordBefore() throws {
+        var take = Take()
+        take.say("I put it on every morning", then: 900)
+        take.say(". My skin loves it", then: 700)
+        take.say(".")
+        let cut = try FirstCutBuilder.build([take.evidence()])
+        #expect(cut.heard == "I put it on every morning. My skin loves it.")
+        #expect(cut.material.segments.allSatisfy { !$0.transcript.hasPrefix(".") })
+    }
+
+    /// "Wait" often comes back as "weight". Between two tries at a line it goes, and it can be brought back.
+    @Test(arguments: ["wait", "weight.", "what", "oh my god", "no no"]) func mutteringBetweenTriesGoes(_ mutter: String) throws {
+        var take = Take()
+        take.say("This is the only coffee", then: 700)
+        take.say(mutter, then: 600)
+        take.say("This is the only coffee I make at home.", then: 800)
+        take.say("It takes two minutes.")
+        var project = try FirstCutBuilder.build([take.evidence()]).project()
+        #expect(project.heard == "This is the only coffee I make at home. It takes two minutes.")
+        let said = try #require(project.material.segments.first { $0.transcript == mutter })
+        #expect(project.state.edits[said.id]?.reason == .restart)
+        try project.apply([.restoreRange(said.id)], summary: "Restored a moment")
+        #expect(project.heard.contains(mutter))
+    }
+
+    /// The same words are part of the video when nothing was started again.
+    @Test func theSameWordsStayInAnOrdinarySentence() throws {
+        for line in ["What is the weight of this bag.", "Wait until you taste this one.", "No no and no I never buy it."] {
+            var take = Take()
+            take.say("I wanted to know something.", then: 800)
+            take.say(line, then: 800)
+            take.say("So I looked it up.")
+            let cut = try FirstCutBuilder.build([take.evidence()])
+            #expect(cut.heard == "I wanted to know something. \(line) So I looked it up.")
+        }
+    }
+
+    /// A take said with a pause in it is several moments, but it's shown, swapped and moved as one line.
+    @Test func aTakeInPiecesStaysTogether() throws {
+        var take = Take()
+        take.say("Let me show you something.", then: 900)
+        take.say("This one lives", then: 600)
+        take.say("next to my sink.", then: 2500)
+        take.say("one more time", then: 1200)
+        take.say("This one lives next", then: 600)
+        take.say("to my sink.", then: 900)
+        take.say("And I use it every day.")
+        var project = try FirstCutBuilder.build([take.evidence()]).project()
+        let whole = "Let me show you something. This one lives next to my sink. And I use it every day."
+        #expect(project.heard == whole)
+        let group = try #require(project.material.takeGroups.first)
+        #expect(group.takes.map(project.material.transcript(ofTake:)) == Array(repeating: "This one lives next to my sink.", count: 2))
+
+        let chosen = try #require(project.state.chosenTakes[group.id]), other = try #require(group.takes.first { $0 != chosen })
+        let spare = try #require(project.material.line(ofTake: other).last)
+        #expect(spare.id != other && project.material.take(including: spare.id) == other)
+        #expect(project.state.report(in: project.material).first { $0.id == spare.id }?.status == .otherTake)
+        // Every word is in the cut already, so there's nothing to ask.
+        #expect(!project.reviewItems.contains { $0.kind == .droppedLine(spare.id) })
+
+        try project.apply([.chooseTake(group: group.id, take: other)], summary: "Switched takes")
+        #expect(project.heard == whole)
+        try project.apply([.move(other, after: nil)], summary: "Moved a moment")
+        #expect(project.heard == "This one lives next to my sink. Let me show you something. And I use it every day.")
+        let last = try #require(project.material.segments.last { $0.transcript.hasPrefix("And I use") })
+        try project.apply([.move(last.id, after: other)], summary: "Moved a moment")
+        #expect(project.heard == "This one lives next to my sink. And I use it every day. Let me show you something.")
+    }
+
     @Test func messyTimingsAreTidied() throws {
         func word(_ text: String, _ start: Int64, _ end: Int64) -> HeardWord {
             HeardWord(text: text, range: MediaRange(start: .milliseconds(start), end: .milliseconds(end)))

@@ -45,12 +45,23 @@ extension EditState {
             if segment.kind == .action, timeline.clip(for: segment.id) != nil {
                 items.append(ReviewItem(kind: .quietMoment(segment.id)))
             }
-            if let owner = segment.attachedTo, !segment.words.isEmpty, !chosenTakes.values.contains(owner), !askedFor.contains(segment.id) {
+            if let owner = segment.attachedTo, !segment.words.isEmpty, !chosenTakes.values.contains(owner), !askedFor.contains(segment.id),
+               material.take(including: segment.id) == nil, !isSaid(segment, insteadOf: owner, in: material) {
                 items.append(ReviewItem(kind: .droppedLine(segment.id)))
             }
         }
         items += material.takeGroups.filter { $0.needsReview && $0.takes.count > 1 }.map { ReviewItem(kind: .takes($0.id)) }
         return items
+    }
+
+    /// True when the take in the cut already has every word that matters.
+    private func isSaid(_ segment: SourceSegment, insteadOf take: SegmentID, in material: SourceMaterial) -> Bool {
+        guard let group = material.takeGroup(containing: take), let chosen = chosenTakes[group.id] else { return false }
+        let heard = material.segments.filter { $0.id == chosen || $0.attachedTo == chosen }
+        let known = Set(heard.flatMap { SpokenText.tokens($0.transcript) }.map(Speech.key))
+        return SpokenText.tokens(segment.transcript).allSatisfy { word in
+            Speech.fillers.contains(word) || Speech.smallWords.contains(word) || known.contains(Speech.key(word))
+        }
     }
 }
 

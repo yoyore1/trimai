@@ -12,6 +12,13 @@ import UIKit
         #expect(UIImage(named: name) != nil)
     }
 
+    /// A misspelt symbol shows nothing at all, so the ones the first questions and the editor use are checked by name.
+    @Test(arguments: ["movieclapper", "mic", "book", "briefcase", "square.3.layers.3d", "character.cursor.ibeam", "list.clipboard",
+                      "waveform", "captions.bubble", "scissors", "eye", "lock", "plus.magnifyingglass"])
+    func symbolExists(name: String) {
+        #expect(UIImage(systemName: name) != nil)
+    }
+
     @Test(arguments: ["TrimCanvas", "TrimForeground", "TrimPrimaryFill", "TrimOnPrimary", "TrimActionText",
                       "TrimPrompter", "TrimBrief", "TrimCritical", "TrimPreviewSurround"])
     func colourExists(name: String) {

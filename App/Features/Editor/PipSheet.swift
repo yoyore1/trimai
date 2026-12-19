@@ -25,8 +25,11 @@ struct PipSheet: View {
 
     @ViewBuilder private var ask: some View {
         HStack(spacing: 13) {
-            Image("TrimPipDirector").resizable().scaledToFit().frame(width: 66, height: 66).accessibilityHidden(true)
-            Text("What would you change?").trimType(.action).foregroundStyle(Palette.text)
+            Token(image: "TrimPipDirector", tint: .peach)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("What would you change?").trimType(.bodyBold).foregroundStyle(Palette.text)
+                Text("Say it your way, or try one below.").trimType(.small).foregroundStyle(Palette.dim)
+            }
         }
         .padding(.bottom, 12)
         HStack(spacing: 8) {
@@ -50,18 +53,14 @@ struct PipSheet: View {
 
         answer.padding(.top, 12)
 
-        Text("Try").trimType(.bodyBold).foregroundStyle(Palette.text).padding(.top, 16).padding(.bottom, 8)
-        Flow(spacing: 8) {
-            ForEach(ideas, id: \.self) { idea in
-                Button { request = idea; send() } label: {
-                    Text(idea).trimType(.smallBold).foregroundStyle(Palette.text).padding(.horizontal, 14).frame(minHeight: 38)
-                        .background(Palette.card, in: .capsule).frame(minHeight: 44)
-                }
-                .buttonStyle(.press)
+        ListBox {
+            ForEach(ideas, id: \.text) { idea in
+                ActionRow(idea.text, token: Token(idea.symbol)) { request = idea.text; send() }
             }
         }
-        Text("Pip understands everyday edits like these. It works on your iPhone, and nothing you type leaves it.")
-            .trimType(.caption).foregroundStyle(Palette.dim).padding(.top, 12)
+        .padding(.top, 12)
+        Text("Pip works on your iPhone. Nothing you type leaves it.")
+            .trimType(.small).foregroundStyle(Palette.dim).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 14)
     }
 
     @ViewBuilder private var answer: some View {
@@ -80,24 +79,24 @@ struct PipSheet: View {
     }
 
     /// Only things that would really change this cut.
-    private var ideas: [String] {
-        var ideas: [String] = []
+    private var ideas: [(text: String, symbol: String)] {
+        var ideas: [(text: String, symbol: String)] = []
         let pip = PipInterpreter(project: editor.project)
-        func offer(_ text: String) {
+        func offer(_ text: String, _ symbol: String) {
             switch pip.reply(to: text) {
-            case .suggestion, .choose: ideas.append(text)
+            case .suggestion, .choose: ideas.append((text, symbol))
             default: break
             }
         }
-        if let hook = editor.project.hook, hook.count > 1 { offer(hook.number == 1 ? "Use my second opening" : "Use my first opening") }
-        offer("Tighten the pauses")
-        offer(editor.state.captions.isOn ? "Take the captions off" : "Put captions on")
-        if let limit = [60, 30, 15].first(where: { editor.timeline.duration.seconds > Double($0) }) { offer("Make this under \(limit) seconds") }
+        if let hook = editor.project.hook, hook.count > 1 { offer(hook.number == 1 ? "Use my second opening" : "Use my first opening", "square.3.layers.3d") }
+        offer("Tighten the pauses", "scissors")
+        offer(editor.state.captions.isOn ? "Take the captions off" : "Put captions on", "captions.bubble")
+        if let limit = [60, 30, 15].first(where: { editor.timeline.duration.seconds > Double($0) }) { offer("Make this under \(limit) seconds", "timer") }
         if let quiet = editor.state.report(in: editor.material).first(where: { $0.segment.kind == .action && !$0.isInCut && !$0.segment.title.isEmpty }) {
-            offer("Bring back \(quiet.segment.title.lowercased())")
+            offer("Bring back \(quiet.segment.title.lowercased())", "arrow.uturn.backward")
         }
-        offer("Zoom in on the opening")
-        return Array(ideas.prefix(5))
+        offer("Zoom in on the opening", "plus.magnifyingglass")
+        return Array(ideas.prefix(4))
     }
 
     private func send() {
@@ -127,7 +126,7 @@ struct PipSheet: View {
             Text(suggestion.title).trimType(.action).foregroundStyle(Palette.text).accessibilityIdentifier("pip-title")
             Text(effect(preview)).trimType(.small).foregroundStyle(Palette.dim).padding(.top, 3)
             if let note = suggestion.note { Notice(text: note, tone: .calm).padding(.top, 10) }
-            if let lost = newlyMissing(preview) { Notice(text: "This would leave “\(lost)” unmet in your brief.").padding(.top, 10) }
+            if let lost = newlyMissing(preview) { Notice(text: "This would leave out something your brief asks for: \(lost).").padding(.top, 10) }
             Button("Apply edit") { if editor.accept(suggestion.proposal, suggestion.title) { dismiss() } }
                 .buttonStyle(.primary).padding(.top, 14).accessibilityIdentifier("pip-apply")
             Button("Change request") { picked = nil }.buttonStyle(.soft).padding(.top, 10)

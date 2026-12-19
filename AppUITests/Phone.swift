@@ -49,6 +49,12 @@ import XCTest
         press(button)
     }
 
+    /// Leaves the opening screen. A simulator that has only just started can lose its very first touch, so it gets one more.
+    func watchPip(file: StaticString = #filePath, line: UInt = #line) {
+        tap("watch-pip", file: file, line: line)
+        if !app.buttons["Skip"].firstMatch.waitForExistence(timeout: 12), self["watch-pip"].exists { tap("watch-pip", file: file, line: line) }
+    }
+
     private func press(_ element: XCUIElement) {
         for _ in 0..<4 where !element.isHittable { app.swipeUp(velocity: .slow) }
         element.tap()

@@ -143,7 +143,7 @@ private struct EditorContent: View {
             let isBrief = !brief.isEmpty
             Button { editor.sheet = isBrief ? .brief : .review } label: {
                 HStack(spacing: 9) {
-                    Image(isBrief ? "TrimScout" : "TrimPipFace").resizable().scaledToFit().frame(width: 26, height: 26)
+                    Image(isBrief ? "TrimScout" : "TrimPipDirector").resizable().scaledToFit().frame(width: 26, height: 26)
                     Text(isBrief ? briefPrompt(brief) : "Check \(TimeText.count(items.count, "moment"))").trimType(.smallBold)
                     Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
                 }
@@ -186,23 +186,23 @@ private struct EditorContent: View {
         let hasIssue = editor.project.briefResults.contains(where: \.needsAttention)
         return HStack(alignment: .top, spacing: 0) {
             tool("Ask Pip", "sparkles", .pip, colour: Palette.apricot)
-            tool("Hooks", "quote.opening", .hooks)
+            tool("Hooks", "square.3.layers.3d", .hooks)
             tool("Cuts", "scissors", .cuts)
-            tool("Captions", "captions.bubble.fill", .captions, colour: editor.state.captions.isOn ? Palette.brightMint : .white)
-            tool("Brief", "checklist", .brief, hasDot: hasIssue)
+            tool("Captions", "captions.bubble", .captions, colour: editor.state.captions.isOn ? Palette.brightMint : .white)
+            tool("Brief", "list.clipboard", .brief, colour: hasIssue ? Palette.apricot : .white, hasDot: hasIssue)
         }
     }
 
     private func tool(_ title: String, _ symbol: String, _ sheet: EditorModel.Sheet, colour: Color = .white, hasDot: Bool = false) -> some View {
         Button { editor.sheet = sheet } label: {
-            VStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 21, weight: .medium)).frame(height: 26)
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 25)
                     .overlay(alignment: .topTrailing) {
                         if hasDot { Circle().fill(Palette.apricot).frame(width: 8, height: 8).offset(x: 6, y: -2) }
                     }
-                Text(title).trimType(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                Text(title).trimType(.captionBold).lineLimit(1).minimumScaleFactor(0.75)
             }
-            .foregroundStyle(colour).frame(maxWidth: .infinity, minHeight: 54).contentShape(Rectangle())
+            .foregroundStyle(colour).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
         }
         .buttonStyle(.press).disabled(!editor.missing.isEmpty)
         .accessibilityLabel(hasDot ? "\(title), needs a look" : title).accessibilityIdentifier("tool-\(title)")
@@ -222,7 +222,7 @@ private struct Pill: View {
     var body: some View {
         HStack(spacing: 6) {
             if let symbol { Image(systemName: symbol).font(.system(size: 13, weight: .semibold)) }
-            Text(text).trimType(.captionBold).lineLimit(1).minimumScaleFactor(0.7)
+            Text(text).trimType(.captionBold).lineLimit(1).minimumScaleFactor(0.55)
         }
         .foregroundStyle(isOn ? Color(hex: 0x18191D) : .white)
         .padding(.horizontal, 10).frame(minHeight: 34)

@@ -20,6 +20,7 @@ final class CutPlayer {
 
     @ObservationIgnored private var ticking: Any?
     @ObservationIgnored private var status: NSKeyValueObservation?
+    @ObservationIgnored private var ending: (any NSObjectProtocol)?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var target: Double?
     @ObservationIgnored private var isSeeking = false
@@ -35,9 +36,16 @@ final class CutPlayer {
             let isPlaying = player.timeControlStatus != .paused
             Task { @MainActor in self?.isPlaying = isPlaying }
         }
+        ending = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
+            let item = note.object as? AVPlayerItem
+            MainActor.assumeIsolated { self?.reachedEnd(of: item) }
+        }
     }
 
-    deinit { if let ticking { player.removeTimeObserver(ticking) } }
+    deinit {
+        if let ticking { player.removeTimeObserver(ticking) }
+        if let ending { NotificationCenter.default.removeObserver(ending) }
+    }
 
     /// Swaps in a new cut. The old one stays on screen until the new one is ready.
     func load(_ plan: RenderPlan, at position: Double = 0, play: Bool = false, loop: ClosedRange<Double>? = nil, stop: Double? = nil) {
@@ -132,10 +140,18 @@ final class CutPlayer {
         }
     }
 
+    /// The player stops by itself at the very end, so a loop that runs to the end has to be started again.
+    private func reachedEnd(of item: AVPlayerItem?) {
+        guard let item, item === player.currentItem, let loop, loop.upperBound >= duration - 0.05 else { return }
+        seek(to: loop.lowerBound)
+        player.play()
+        isPlaying = true
+    }
+
     private func tick(_ now: Double) {
         guard !isSeeking, target == nil, now.isFinite, isReady else { return }
         time = min(now, duration)
-        if let loop, now >= loop.upperBound - 0.02, isPlaying { return seek(to: loop.lowerBound) }
+        if let loop, loop.upperBound < duration - 0.05, now >= loop.upperBound - 0.02, isPlaying { return seek(to: loop.lowerBound) }
         if let stopsAt, now >= stopsAt {
             self.stopsAt = nil
             pause()

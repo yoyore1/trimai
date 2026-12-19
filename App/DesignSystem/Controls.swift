@@ -227,6 +227,49 @@ struct ToggleRow: View {
 // MARK: Small pieces
 
 /// Two or three options side by side.
+/// A thick track with a dark knob. VoiceOver gets an ordinary slider.
+struct TrackSlider: View {
+    private let label: String
+    @Binding private var value: Double
+    private let limits: ClosedRange<Double>
+    private let step: Double
+
+    init(_ label: String, value: Binding<Double>, in limits: ClosedRange<Double>, step: Double) {
+        (self.label, _value, self.limits, self.step) = (label, value, limits, step)
+    }
+
+    var body: some View {
+        GeometryReader { space in
+            let knob: CGFloat = 27
+            let travel: CGFloat = max(space.size.width - knob, 1)
+            let place: CGFloat = travel * CGFloat(min(max((value - limits.lowerBound) / (limits.upperBound - limits.lowerBound), 0), 1))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.soft).frame(height: 8)
+                Capsule().fill(Palette.apricot).frame(width: place + knob / 2, height: 8)
+                Circle().fill(Palette.text).padding(3).background(Palette.card, in: .circle).frame(width: knob, height: knob)
+                    .shadow(color: .black.opacity(0.16), radius: 3, y: 1).offset(x: place)
+            }
+            .frame(maxHeight: .infinity).contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { move(to: Double(($0.location.x - knob / 2) / travel)) })
+            // A finger that only passes over the track on its way up or down the page doesn't change it.
+            .gesture(DragGesture(minimumDistance: 5).onChanged { drag in
+                guard abs(drag.translation.width) >= abs(drag.translation.height) else { return }
+                move(to: Double((drag.location.x - knob / 2) / travel))
+            })
+        }
+        .frame(height: 44)
+        .accessibilityRepresentation { Slider(value: $value, in: limits, step: step) { Text(label) } }
+    }
+
+    private func move(to share: Double) {
+        let wanted = limits.lowerBound + share * (limits.upperBound - limits.lowerBound)
+        let next = min(max(limits.lowerBound + ((wanted - limits.lowerBound) / step).rounded() * step, limits.lowerBound), limits.upperBound)
+        guard next != value else { return }
+        Feedback.send(.choice)
+        value = next
+    }
+}
+
 struct Segments<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
@@ -239,10 +282,10 @@ struct Segments<Value: Hashable>: View {
                     Feedback.send(.choice)
                     selection = value
                 } label: {
-                    Text(title).trimType(.bodyBold, size: 15).lineLimit(2).minimumScaleFactor(0.8)
+                    Text(title).trimType(.bodyBold, size: 15).lineLimit(title.contains(" ") ? 2 : 1).minimumScaleFactor(0.65)
                         .foregroundStyle(Palette.text).padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(selection == value ? Palette.card : .clear, in: .rect(cornerRadius: 14, style: .continuous))
+                        .background(selection == value ? Palette.raised : .clear, in: .rect(cornerRadius: 14, style: .continuous))
                         .shadow(color: .black.opacity(selection == value ? 0.06 : 0), radius: 3, y: 1)
                         .contentShape(Rectangle())
                 }

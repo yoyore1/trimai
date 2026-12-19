@@ -147,15 +147,16 @@ public struct MomentReport: Hashable, Sendable, Identifiable {
 
 extension EditState {
     public func report(in material: SourceMaterial) -> [MomentReport] {
-        let timeline = timeline(in: material)
+        let played = Dictionary(grouping: timeline(in: material).clips, by: \.segmentID)
         return material.segments.map { segment in
-            let clips = timeline.clips(for: segment.id)
+            let clips = played[segment.id] ?? []
             let status: MomentReport.Status
             if let first = clips.first {
                 let total = clips.reduce(MediaTime.zero) { $0 + $1.source.duration }
                 status = followsPace(segment) && total < segment.range.duration
                     ? .shortened(to: total) : .kept(at: first.start)
-            } else if let group = material.takeGroup(containing: segment.id), chosenTakes[group.id] != segment.id {
+            } else if let take = material.take(including: segment.id), let group = material.takeGroup(containing: take),
+                      chosenTakes[group.id] != take {
                 status = .otherTake
             } else {
                 status = .removed(edits[segment.id]?.reason ?? (segment.kind == .silence ? .pause : nil))

@@ -60,7 +60,8 @@ struct OpenerScreen: View {
 
     private var head: some View {
         HStack {
-            Image("TrimWordmark").renderingMode(.template).resizable().scaledToFit().frame(width: 99).foregroundStyle(.white).accessibilityLabel("TrimAI")
+            // The version for dark backgrounds, which keeps the orange accent.
+            Image("TrimWordmark").resizable().scaledToFit().frame(width: 99).environment(\.colorScheme, .dark).accessibilityLabel("TrimAI")
             Spacer()
             if reel.isAvailable {
                 if reel.hasSound {
@@ -82,7 +83,7 @@ struct OpenerScreen: View {
             Text("Lost your line? Start again. Pip cuts the pauses and retakes for you.").trimType(.body, size: 18).foregroundStyle(.white)
                 .lineSpacing(3).fixedSize(horizontal: false, vertical: true).padding(.top, 13).padding(.bottom, 26)
             Button { app.intro.next() } label: {
-                Label(reel.isAvailable ? "Watch Pip edit" : "Set up my edit", systemImage: reel.isAvailable ? "play.fill" : "sparkles")
+                Label(reel.isAvailable ? "Watch Pip edit" : "Set up my edit", systemImage: reel.isAvailable ? "play.circle.fill" : "sparkles")
             }
             .buttonStyle(PrimaryButtonStyle(height: 57)).accessibilityIdentifier("watch-pip")
             if app.plans.plan.isUsable(at: Date()) {

@@ -92,6 +92,8 @@ public struct SourceMaterial: Hashable, Codable, Sendable {
     // Lookups run on every redraw of the editor, so they can't be linear searches.
     private let segmentIndex: [SegmentID: Int]
     private let groupIndex: [SegmentID: Int]
+    private let lines: [SegmentID: [SegmentID]]
+    private let takeIndex: [SegmentID: SegmentID]
 
     public init(assets: [SourceAsset], segments: [SourceSegment], takeGroups: [TakeGroup] = []) throws {
         self.assets = assets
@@ -100,6 +102,8 @@ public struct SourceMaterial: Hashable, Codable, Sendable {
         segmentIndex = Dictionary(segments.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         groupIndex = Dictionary(takeGroups.enumerated().flatMap { index, group in group.takes.map { ($0, index) } },
                                 uniquingKeysWith: { first, _ in first })
+        lines = Self.lines(of: Set(takeGroups.flatMap(\.takes)), in: segments)
+        takeIndex = Dictionary(lines.flatMap { take, line in line.map { ($0, take) } }, uniquingKeysWith: { first, _ in first })
         try validate()
     }
 
@@ -115,8 +119,30 @@ public struct SourceMaterial: Hashable, Codable, Sendable {
     public func segment(_ id: SegmentID) -> SourceSegment? { segmentIndex[id].map { segments[$0] } }
     public func takeGroup(_ id: TakeGroupID) -> TakeGroup? { takeGroups.first { $0.id == id } }
     public func takeGroup(containing id: SegmentID) -> TakeGroup? { groupIndex[id].map { takeGroups[$0] } }
+    /// Every moment of one take. Someone who pauses in the middle of a line leaves it in several.
+    public func line(ofTake id: SegmentID) -> [SourceSegment] { (lines[id] ?? [id]).compactMap(segment) }
+    /// The take whose line this moment is part of. Nil for a line that was only filmed alongside a take.
+    public func take(including id: SegmentID) -> SegmentID? { takeIndex[id] }
+    public func transcript(ofTake id: SegmentID) -> String { line(ofTake: id).map(\.transcript).joined(separator: " ") }
     public func asset(_ id: AssetID) -> SourceAsset? { assets.first { $0.id == id } }
     public var opening: TakeGroup? { takeGroup(TakeGroup.opening) }
+
+    private static func lines(of takes: Set<SegmentID>, in segments: [SourceSegment]) -> [SegmentID: [SegmentID]] {
+        var lines: [SegmentID: [SegmentID]] = [:]
+        for (index, take) in segments.enumerated() where takes.contains(take.id) {
+            var (line, words) = ([take.id], take.words)
+            for next in segments[(index + 1)...] where next.kind == .speech {
+                // A full stop after a word or two is usually a pause that was written down as one.
+                let isOver = words.count > 2 && words.last.map { SpokenText.endsSentence($0.text) } == true
+                if isOver || next.assetID != take.assetID || takes.contains(next.id) { break }
+                guard next.attachedTo == take.id else { continue }
+                line.append(next.id)
+                words += next.words
+            }
+            lines[take.id] = line
+        }
+        return lines
+    }
 
     /// Footage is only ever added. Existing versions and saved files keep pointing at what they used.
     func adding(_ asset: SourceAsset, segments new: [SourceSegment]) throws -> SourceMaterial {

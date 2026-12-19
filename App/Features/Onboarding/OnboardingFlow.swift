@@ -74,7 +74,7 @@ struct IntroPage<Content: View, Footer: View>: View {
                     .opacity(app.intro.canGoBack ? 1 : 0).disabled(!app.intro.canGoBack)
                 if let replay { CircleButton(symbol: "arrow.counterclockwise", label: "Replay", look: .plain, action: replay) }
                 Spacer()
-                Button("Skip") { app.intro.skip() }.buttonStyle(LinkButtonStyle(colour: Palette.dim)).padding(.trailing, 6)
+                Button("Skip") { app.intro.skip() }.buttonStyle(LinkButtonStyle(colour: isStory ? Palette.dim : Palette.action)).padding(.trailing, 6)
                     .accessibilityIdentifier("skip")
             }
         }

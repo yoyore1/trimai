@@ -10,6 +10,16 @@ enum SpokenText {
         var isSingleDigit = false
     }
 
+    /// A recogniser also puts a full stop where someone only stopped talking: "what I. changed". No sentence ends on these words.
+    private static let neverLast: Set<String> = ["the", "a", "an", "my", "your", "our", "their", "i", "of", "and", "or", "but",
+        "because", "if", "im", "its", "every", "than", "from", "into"]
+
+    static func endsSentence(_ word: String) -> Bool {
+        guard let last = word.last, ".!?".contains(last) else { return false }
+        // "Vitamin A." is fine.
+        return word == "A." || !neverLast.contains(pieces(word).joined())
+    }
+
     static func tokens(_ text: String) -> [String] {
         tokens(text.split(whereSeparator: \.isWhitespace).map(String.init)).map(\.text)
     }

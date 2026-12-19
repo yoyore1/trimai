@@ -138,7 +138,7 @@ public struct PipInterpreter {
         guard target != index else { return .answer("Opening \(target + 1) is already in.") }
         guard !state.isProtected(current) else { return locked([current]) }
         return suggest("Use opening \(target + 1)", [.chooseTake(group: group.id, take: group.takes[target])],
-                       note: material.segment(group.takes[target]).map { "“\($0.transcript)”" })
+                       note: "“\(material.transcript(ofTake: group.takes[target]))”")
     }
 
     private func fillers() -> PipReply {

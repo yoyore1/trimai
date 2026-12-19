@@ -25,19 +25,22 @@ struct CutsSheet: View {
                      selection: Binding { editor.state.pace } set: { editor.apply([.setPace($0)], "Changed the pace", feedback: .cut) })
                 .padding(.bottom, 14)
             ListBox {
+                ActionRow("Watch original", detail: "Everything you filmed · \(TimeText.clock(filmed))", token: Token("eye")) { dismiss(); editor.compare(true, play: true) }
                 ForEach(report.filter { showsPauses || !pauses.contains($0) }) { moment in row(moment) }
             }
             if !pauses.isEmpty {
                 Button(showsPauses ? "Hide short pauses" : "Show \(TimeText.count(pauses.count, "short pause"))") { showsPauses.toggle() }
                     .buttonStyle(.link).frame(maxWidth: .infinity)
             }
-            Button("Watch original") { dismiss(); editor.compare(true, play: true) }.buttonStyle(.soft).padding(.top, 8)
+            Button("Done") { dismiss() }.buttonStyle(.primary).padding(.top, 14)
         }
         .sheet(item: $opened) { MomentSheet(editor: editor, id: $0.id) }
     }
 
+    private var filmed: MediaTime { editor.material.assets.reduce(MediaTime.zero) { $0 + $1.duration } }
+
     private var summary: String {
-        let before = editor.material.assets.reduce(MediaTime.zero) { $0 + $1.duration }
+        let before = filmed
         let (from, to) = (Int(before.seconds.rounded()), Int(editor.timeline.duration.seconds.rounded()))
         guard to < from else { return "Nothing has been cut. The original stays intact." }
         return from < 120 ? "From \(from) seconds to \(to). The original stays intact."
@@ -148,8 +151,8 @@ struct MomentSheet: View {
     }
 
     @ViewBuilder private func mainButton(_ moment: MomentReport) -> some View {
-        if case .otherTake = moment.status, let group = editor.material.takeGroup(containing: id) {
-            Button("Use this take") { if act([.chooseTake(group: group.id, take: id)], "Switched takes", .cut) { dismiss() } }.buttonStyle(.primary)
+        if case .otherTake = moment.status, let take = editor.material.take(including: id), let group = editor.material.takeGroup(containing: take) {
+            Button("Use this take") { if act([.chooseTake(group: group.id, take: take)], "Switched takes", .cut) { dismiss() } }.buttonStyle(.primary)
         } else if moment.isInCut {
             Button(moment.isProtected ? "Unlock and take it out" : "Take it out") {
                 if act(moment.isProtected ? [.unlock(id), .removeRange(id)] : [.removeRange(id)], "Took out a moment", .cut) { dismiss() }
@@ -161,10 +164,13 @@ struct MomentSheet: View {
         }
     }
 
-    /// The moments in the cut, in order, without the pauses between them.
+    /// The moments in the cut, in order, without the pauses between them. The rest of a take's line moves with its first part.
     private var movable: [SegmentID] {
         var seen = Set<SegmentID>()
-        return editor.timeline.segmentIDs.filter { editor.material.segment($0)?.kind != .silence && seen.insert($0).inserted }
+        return editor.timeline.segmentIDs.filter { id in
+            let isRest = editor.material.take(including: id).map { $0 != id } ?? false
+            return !isRest && editor.material.segment(id)?.kind != .silence && seen.insert(id).inserted
+        }
     }
 
     @discardableResult

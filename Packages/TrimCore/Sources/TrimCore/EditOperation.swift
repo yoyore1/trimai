@@ -118,13 +118,14 @@ extension EditState {
             let moving = try slot(for: id, in: material)
             guard let from = order.firstIndex(of: moving) else { throw EditError.notInCut(id) }
             var next = order
-            next.remove(at: from)
+            let block = from..<Self.end(ofSlotAt: from, in: order, material: material)
+            next.removeSubrange(block)
             if let target {
                 let anchor = try slot(for: target, in: material)
-                guard anchor != moving, let index = next.firstIndex(of: anchor) else { throw EditError.notInCut(target) }
-                next.insert(moving, at: index + 1)
+                guard let index = next.firstIndex(of: anchor) else { throw EditError.notInCut(target) }
+                next.insert(contentsOf: order[block], at: Self.end(ofSlotAt: index, in: next, material: material))
             } else {
-                next.insert(moving, at: 0)
+                next.insert(contentsOf: order[block], at: 0)
             }
             order = next
 
@@ -178,6 +179,17 @@ extension EditState {
     private func slot(for id: SegmentID, in material: SourceMaterial) throws -> TimelineSlot {
         _ = try segment(id, in: material)
         return material.takeGroup(containing: id).map { .takes($0.id) } ?? .segment(id)
+    }
+
+    /// Where a slot ends. The rest of a take's line travels with it, along with whatever sits in between.
+    static func end(ofSlotAt index: Int, in order: [TimelineSlot], material: SourceMaterial) -> Int {
+        guard case .takes(let id) = order[index], let takes = material.takeGroup(id)?.takes else { return index + 1 }
+        var end = index + 1
+        for next in order.indices[(index + 1)...] {
+            guard case .segment(let id) = order[next], let segment = material.segment(id) else { break }
+            if let take = material.take(including: id), takes.contains(take) { end = next + 1 } else if segment.attachedTo != nil { break }
+        }
+        return end
     }
 
     private static func merged(_ ranges: [MediaRange]) -> [MediaRange] {

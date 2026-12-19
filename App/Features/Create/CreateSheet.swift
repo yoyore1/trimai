@@ -112,16 +112,16 @@ struct CreateTiles: View {
     }
 
     @ViewBuilder private var tiles: some View {
-        tile("Choose videos", "From library", "photo.on.rectangle.angled", isMain: true) { isPicking = true }
+        tile("Choose videos", "From library", "photo.on.rectangle", isMain: true) { isPicking = true }
             .accessibilityIdentifier("choose-videos")
-        tile("Record", "With camera", "video.fill", isMain: false) { app.leaveSheet { app.camera = .newVideo } }
+        tile("Record", "With camera", "camera", isMain: false) { app.leaveSheet { app.camera = .newVideo } }
             .accessibilityIdentifier("record")
     }
 
     private func tile(_ title: String, _ detail: String, _ symbol: String, isMain: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
-                Token(symbol, tint: isMain ? .light : .neutral)
+                Token(symbol, tint: isMain ? .light : .mint)
                 Spacer(minLength: 14)
                 Text(title).trimType(.action)
                 Text(detail).trimType(.small).foregroundStyle(isMain ? Palette.ink : Palette.dim)

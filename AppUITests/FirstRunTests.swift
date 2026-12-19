@@ -6,8 +6,11 @@ final class FirstRunTests: XCTestCase {
         phone.find("watch-pip", within: 30)
         phone.settle(2.5)
         phone.snap("opener")
+        // The film behind it lasts a few seconds and has to keep going.
+        phone.settle(15)
+        XCTAssertTrue(phone.app.buttons["Pause preview"].exists, "The opening film stopped")
 
-        phone.tap("watch-pip")
+        phone.watchPip()
         phone.find("reveal-next")
         phone.settle(1.2)
         phone.snap("reveal, raw take")
@@ -73,7 +76,7 @@ final class FirstRunTests: XCTestCase {
         for (pain, before, act, after) in [("bestTake", "Hook 1", "Hook 2", "Hook 2"), ("brief", "2 of 3 checks passed", "Restore BEAN15 · +3s", "3 of 3 checks passed"),
                                            ("lines", "Line 1 of", "Next line", "Line 2 of")] {
             let phone = Phone(self, ["-TrimFresh", "YES"])
-            phone.tap("watch-pip")
+            phone.watchPip()
             phone.tap(button: "Skip")
             phone.tap("film-talking")
             phone.tap("pain-\(pain)")
@@ -91,7 +94,7 @@ final class FirstRunTests: XCTestCase {
     /// Closing the app halfway through carries on from the same step, with the answers still there.
     @MainActor func testComingBackHalfway() {
         var phone = Phone(self, ["-TrimFresh", "YES"])
-        phone.tap("watch-pip")
+        phone.watchPip()
         phone.tap(button: "Skip")
         phone.tap("film-howTo")
         phone.tap("pain-lines")

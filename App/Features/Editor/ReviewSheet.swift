@@ -16,9 +16,27 @@ struct ReviewSheet: View {
                 SheetCopy("Keep the good parts. Change anything you don’t love.")
                 VStack(spacing: 12) { ForEach(items) { card($0) } }
             }
-            Button("Done reviewing") { dismiss() }.buttonStyle(.primary).padding(.top, 14).accessibilityIdentifier("done-reviewing")
+            others(items).padding(.top, items.isEmpty ? 0 : 12)
+            Button { dismiss() } label: { Label("Done reviewing", systemImage: "checkmark") }.buttonStyle(.primary).padding(.top, 14).accessibilityIdentifier("done-reviewing")
         }
         .sheet(item: $playing) { PreviewSheet(request: $0) }
+    }
+
+    /// The opening and the brief stay one tap away, unless one of them is already being asked about.
+    @ViewBuilder private func others(_ items: [ReviewItem]) -> some View {
+        let hook = items.contains { $0.kind == .takes(TakeGroup.opening) } ? nil : editor.project.hook
+        let checks = editor.project.briefResults
+        let isBriefFine = !checks.isEmpty && !checks.contains(where: \.needsAttention)
+        if hook != nil || isBriefFine {
+            ListBox {
+                if let hook {
+                    ActionRow("Opening line", detail: "Hook \(hook.number) of \(hook.count) · Compare takes", token: Token("square.3.layers.3d")) { editor.sheet = .hooks }
+                }
+                if isBriefFine {
+                    ActionRow("Brand brief", detail: checks.count == 1 ? "The check passed" : "All \(checks.count) checks passed", token: Token(image: "TrimScout", tint: .lilac)) { editor.sheet = .brief }
+                }
+            }
+        }
     }
 
     @ViewBuilder private func card(_ item: ReviewItem) -> some View {
@@ -32,7 +50,7 @@ struct ReviewSheet: View {
             }
         case .takes(let id):
             if let group = editor.material.takeGroup(id), let chosen = editor.state.chosenTakes[id], let segment = editor.material.segment(chosen) {
-                box(segment, title: "\(group.takes.count) takes say different things", detail: "This one is in the cut: \(segment.label)") {
+                box(segment, title: "\(group.takes.count) takes say different things", detail: "This one is in the cut: \(editor.material.label(ofTake: chosen))") {
                     if id == TakeGroup.opening {
                         Button("Compare them") { mark(item); editor.sheet = .hooks }
                     } else if let other = group.takes.first(where: { $0 != chosen }) {
