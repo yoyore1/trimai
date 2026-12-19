@@ -56,6 +56,9 @@
 
 ## First run
 
+- The first screen has one button and nothing else to choose. The brief also put "Import a clip" and "Record with Cue" there. The owner removed them on 19 December 2026: onboarding should guide people before it asks them to pick. Their own video comes after the introduction, or at once if they skip it.
+- No sign-in yet, by the owner's choice. Editing happens on the phone and the plan belongs to the person's Apple ID, so there is nothing to sign in to today. Accounts come later, and they need a server.
+
 - The demonstrations run through the real edit engine, and the offer shows the cut the creator just made.
 - Without the sample clip, the reveal and the demonstrations are skipped and drawn artwork takes their place.
 - Onboarding and the editor share one sample clip, so replacing it means changing one clip and its manifest.
@@ -69,6 +72,11 @@
 
 - Where the references disagree, a restored line survives a hook swap, as the written brief says. So do the titles of the four demonstrations.
 - Review cuts lists every moment with its picture, where the prototype shows four fixed rows. Anything Pip left out has to be findable.
+
+## Xcode
+
+- The app builds on Xcode 16.2 as well as 26, because not every Mac can have the newest one. Apple's newer speech recognisers only exist in Xcode 26, so an older Xcode leaves them out and every iPhone's own recogniser listens instead. Most people's iPhones use that one anyway.
+- Widths and times are never mixed in one sum. An older Swift can't choose between the two kinds of number, so each crossing is written out.
 
 ## Public repository
 

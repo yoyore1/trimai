@@ -1,15 +1,14 @@
-import PhotosUI
 import SwiftUI
 import TrimCore
 import TrimMedia
 
-/// The first frame. Footage first, no account, no permissions, and a way straight to the creator's own clip.
+/// The first frame. Footage first, no account, no permissions, and one thing to tap. Their own video comes after
+/// the introduction has shown them what Pip does, or straight away if they skip it.
 struct OpenerScreen: View {
     let reel: DemoReel
     @Environment(AppModel.self) private var app
     @Environment(\.allowsMotion) private var allowsMotion
     @State private var player = CutPlayer(isMuted: true)
-    @State private var isPicking = false
     @State private var isMuted = true
 
     var body: some View {
@@ -28,17 +27,11 @@ struct OpenerScreen: View {
                 Spacer(minLength: 24)
                 copy
             }
-            .padding(.horizontal, 23).padding(.bottom, 8)
+            .padding(.horizontal, 23).padding(.bottom, 22)
         }
         .statusBarHidden()
         .task { load() }
         .onDisappear { player.pause() }
-        .videoPicker(isPresented: $isPicking) { items in
-            Task {
-                let problem = await app.importVideos(items)
-                if app.path.last == .review { app.intro.start(.choose) } else if let problem { app.say(problem) }
-            }
-        }
     }
 
     /// Her face, the glass and the coffee, moving as soon as it can.
@@ -89,20 +82,6 @@ struct OpenerScreen: View {
             if app.plans.plan.isUsable(at: Date()) {
                 Button("Go to my studio") { app.intro.finish() }.buttonStyle(LinkStyle(colour: .white)).frame(maxWidth: .infinity)
             }
-            HStack(spacing: 4) {
-                Button { isPicking = true } label: { Label("Import a clip", systemImage: "photo.on.rectangle.angled") }
-                    .frame(maxWidth: .infinity)
-                Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 18)
-                Button { app.camera = .newVideo; app.intro.start(.record) } label: {
-                    HStack(spacing: 4) {
-                        Image("TrimCue").resizable().scaledToFit().frame(width: 29, height: 30)
-                        Text("Record with Cue")
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(LinkStyle(colour: .white)).padding(.top, 10).disabled(app.importing != nil)
-            if app.importing != nil { ProgressView().tint(.white).frame(maxWidth: .infinity).accessibilityLabel("Bringing in your video") }
         }
     }
 }

@@ -1,5 +1,6 @@
 #if os(macOS)
 import AVFoundation
+import Speech
 import Testing
 @testable import TrimCore
 @testable import TrimMedia
@@ -16,9 +17,12 @@ private struct NewestOnly: Listening {
 #endif
 
 /// The recogniser every supported iPhone has, and the one a build from an older Xcode uses.
+/// It needs a person to say yes once. A test runner has nobody to ask and would wait for ever, so it only runs
+/// where that has already been allowed.
 private struct OlderOnly: Listening {
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
-        try await OlderListener().words(in: recording, locale: locale)
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized else { throw ListeningError.notAllowed }
+        return try await OlderListener().words(in: recording, locale: locale)
     }
 }
 
@@ -77,7 +81,7 @@ private struct OlderOnly: Listening {
     }
     #endif
 
-    /// What a build from an older Xcode uses. It can't ask for permission in a test runner, so it only reports.
+    /// What a build from an older Xcode uses. On a Mac where nobody has allowed speech recognition, it says so and stops.
     @Test func theOlderRecogniserIsMeasuredToo() async throws {
         let sound = try Self.spoken(named: "take-older.wav")
         guard let result = try await cut(sound, with: OlderOnly(), called: "older") else { return }

@@ -19,7 +19,8 @@ PROGRESS.md says what each check covered.
 2. Tune the cutting on real recordings. Its thresholds come from invented shoots.
 3. Put the real sample video in, with its manifest, once it's filmed.
 4. Come back to payments: make `scripts/check.sh payments` pass, then try a real purchase in Apple's test environment.
-5. M5, when the owner says so.
+5. Sign-in and accounts, so a plan and its minutes follow someone to another iPhone. It needs a server, which the owner sets up or approves first.
+6. M5, when the owner says so.
 
 ## Needed from the owner
 
