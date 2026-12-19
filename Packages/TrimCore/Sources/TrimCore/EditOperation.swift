@@ -16,6 +16,11 @@ public enum EditOperation: Hashable, Sendable {
     case setCaptions(Bool)
     case setCaptionStyle(CaptionStyle)
     case setCaptionPlacement(CaptionPlacement)
+    /// Divides a moment in two, so each half can be cut, moved or zoomed by itself.
+    case split(SegmentID, at: MediaTime)
+    /// Nil follows the speed of the whole video.
+    case speed(SegmentID, Int?)
+    case setSpeed(Int)
 
     // The creator does these directly. A proposal can't ask for them.
     case unlock(SegmentID)
@@ -23,6 +28,16 @@ public enum EditOperation: Hashable, Sendable {
     case setBrief(Brief?)
     case confirm(RequirementID)
     case markReviewed(String)
+    /// Drags the edges of one piece. It can grow back into footage that was cut, up to the piece beside it.
+    case reshape(SegmentID, from: MediaRange, to: MediaRange)
+    /// Puts back part of a moment that is still in the cut.
+    case uncutRange(SegmentID, MediaRange)
+    case setSound(SoundSettings)
+    /// Adds it, or replaces the one with the same ID.
+    case setText(TextOverlay)
+    case removeText(TextID)
+    case setInsert(Insert)
+    case removeInsert(InsertID)
 }
 
 public enum EditOrigin: Sendable {
@@ -38,8 +53,14 @@ extension EditState {
     /// Returns a new state or throws. The original is never half-changed.
     public func applying(_ operations: [EditOperation], origin: EditOrigin,
                          material: SourceMaterial) throws -> EditState {
-        var next = self
-        for operation in operations { try next.apply(operation, origin: origin, material: material) }
+        var (next, material) = (self, material)
+        for operation in operations {
+            if case .split(let id, let time) = operation {
+                material = try next.split(id, at: time, material: material)
+            } else {
+                try next.apply(operation, origin: origin, material: material)
+            }
+        }
         guard !next.timeline(in: material).clips.isEmpty else { throw EditError.wouldRemoveEverything }
         try next.validate(in: material)
         return next
@@ -140,6 +161,70 @@ extension EditState {
         case .setCaptionStyle(let style): captions.style = style
         case .setCaptionPlacement(let placement): captions.placement = placement
 
+        case .split: preconditionFailure("A split changes the footage list, so applying(_:) handles it")
+
+        case .speed(let id, let percent):
+            _ = try segment(id, in: material)
+            if let percent, !Speed.choices.contains(percent) { throw EditError.outOfBounds("speed") }
+            edits[id, default: SegmentEdit()].speed = percent == speed ?? 100 ? nil : percent
+
+        case .setSpeed(let percent):
+            guard Speed.choices.contains(percent) else { throw EditError.outOfBounds("speed") }
+            speed = percent == 100 ? nil : percent
+            for id in edits.keys { edits[id]?.speed = nil }
+
+        case .reshape(let id, let old, let new):
+            guard origin == .creator else { throw EditError.manualOnly("reshape") }
+            let target = try segment(id, in: material)
+            var pieces = timeline(in: material).clips(for: id).map(\.source)
+            guard let index = pieces.firstIndex(of: old) else { throw EditError.notInCut(id) }
+            let room = MediaRange(start: index > 0 ? pieces[index - 1].end : target.range.start,
+                                  end: index + 1 < pieces.count ? pieces[index + 1].start : target.range.end)
+            guard new.isValid, room.contains(new) else { throw EditError.invalidRange(id) }
+            pieces[index] = new
+            let whole = MediaRange(start: pieces[0].start, end: pieces[pieces.count - 1].end)
+            var edit = edits[id] ?? SegmentEdit()
+            edit.trim = whole == target.range ? nil : whole
+            edit.holes = whole.removing(pieces)
+            edits[id] = edit
+
+        case .uncutRange(let id, let range):
+            guard origin == .creator else { throw EditError.manualOnly("uncutRange") }
+            let target = try segment(id, in: material)
+            guard range.isValid, target.range.contains(range) else { throw EditError.invalidRange(id) }
+            guard var edit = edits[id] else { return }
+            edit.holes = edit.holes.flatMap { $0.removing([range]) }
+            if let trim = edit.trim, !trim.contains(range) {
+                // Reaching past the trim brings back this range, and leaves what lies between them out.
+                let whole = MediaRange(start: min(trim.start, range.start), end: max(trim.end, range.end))
+                edit.holes = Self.merged(edit.holes + whole.removing([trim, range]))
+                edit.trim = whole == target.range ? nil : whole
+            }
+            edits[id] = edit
+
+        case .setSound(let new):
+            guard origin == .creator else { throw EditError.manualOnly("setSound") }
+            sound = new == .asFilmed ? nil : new
+
+        case .setText(var text):
+            guard origin == .creator else { throw EditError.manualOnly("setText") }
+            text.text = text.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            texts = (texts ?? []).filter { $0.id != text.id } + [text]
+
+        case .removeText(let id):
+            guard origin == .creator else { throw EditError.manualOnly("removeText") }
+            let rest = (texts ?? []).filter { $0.id != id }
+            texts = rest.isEmpty ? nil : rest
+
+        case .setInsert(let insert):
+            guard origin == .creator else { throw EditError.manualOnly("setInsert") }
+            inserts = (inserts ?? []).filter { $0.id != insert.id } + [insert]
+
+        case .removeInsert(let id):
+            guard origin == .creator else { throw EditError.manualOnly("removeInsert") }
+            let rest = (inserts ?? []).filter { $0.id != id }
+            inserts = rest.isEmpty ? nil : rest
+
         case .unlock(let id):
             guard origin == .creator else { throw EditError.manualOnly("unlock") }
             _ = try segment(id, in: material)
@@ -169,6 +254,33 @@ extension EditState {
             guard origin == .creator else { throw EditError.manualOnly("markReviewed") }
             reviewed = Array(Set(reviewed + [item])).sorted()
         }
+    }
+
+    /// Both halves keep the trims, cuts and choices that fall in them. Returns the footage with the new moment in it.
+    private mutating func split(_ id: SegmentID, at time: MediaTime, material: SourceMaterial) throws -> SourceMaterial {
+        let split = Split(segment: id, at: time)
+        let divided = try material.splitting(split)
+        guard let slot = order.firstIndex(of: try self.slot(for: id, in: material)), let first = divided.segment(id), let second = divided.segment(split.second) else {
+            throw EditError.notInCut(id)
+        }
+        if let edit = edits[id] {
+            for part in [first, second] {
+                var own = edit
+                own.holes = edit.holes.compactMap { $0.clamped(to: part.range) }
+                if let trim = edit.trim {
+                    // Nothing of this half was in the cut, so it starts out cut.
+                    if let inside = trim.clamped(to: part.range) { own.trim = inside == part.range ? nil : inside } else {
+                        (own.trim, own.choice, own.author, own.isProtected) = (nil, .removed, .creator, false)
+                    }
+                }
+                edits[part.id] = own
+            }
+        }
+        order.insert(.segment(split.second), at: slot + 1)
+        splits = (splits ?? []) + [split]
+        // One quiet moment is one thing to check, however many pieces it's in.
+        if second.kind == .action { reviewed = (reviewed + [ReviewItem(kind: .quietMoment(second.id)).id]).sorted() }
+        return divided
     }
 
     private func segment(_ id: SegmentID, in material: SourceMaterial) throws -> SourceSegment {

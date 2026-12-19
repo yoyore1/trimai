@@ -4,7 +4,7 @@ import TrimCore
 @testable import TrimMedia
 
 /// The first cut of the coffee sample, on a numbered stand-in clip with a tone where each line is spoken.
-private func coffee(isRotated: Bool = false) async throws -> (ProjectDocument, URL) {
+func coffee(isRotated: Bool = false) async throws -> (ProjectDocument, URL) {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
     let project = try SampleManifest.project(from: Data(contentsOf: root.appendingPathComponent("Fixtures/SweetCoffee/manifest.json")))
@@ -12,7 +12,7 @@ private func coffee(isRotated: Bool = false) async throws -> (ProjectDocument, U
     return (project, clip)
 }
 
-private func frames(_ asset: AVAsset, _ composition: AVVideoComposition? = nil, at seconds: [Double]) async throws -> [CGImage] {
+func frames(_ asset: AVAsset, _ composition: AVVideoComposition? = nil, at seconds: [Double]) async throws -> [CGImage] {
     let generator = AVAssetImageGenerator(asset: asset)
     generator.videoComposition = composition
     generator.requestedTimeToleranceBefore = .zero
@@ -60,7 +60,7 @@ private func frames(_ asset: AVAsset, _ composition: AVVideoComposition? = nil, 
     }
 
     /// The sound of the finished cut, in steps of a few milliseconds, the way the player and the export both mix it.
-    private func loudness(_ cut: RenderedCut, stepMs: Int) async throws -> [Double] {
+    static func loudness(_ cut: RenderedCut, stepMs: Int) async throws -> [Double] {
         let reader = try AVAssetReader(asset: cut.asset)
         let output = AVAssetReaderAudioMixOutput(audioTracks: try await cut.asset.loadTracks(withMediaType: .audio), audioSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
@@ -91,7 +91,7 @@ private func frames(_ asset: AVAsset, _ composition: AVVideoComposition? = nil, 
                       range(5500, 6000), range(1000, 1400)]
         let cut = try await CutRenderer.render(RenderPlan(clips: ranges.map { (clip, $0) }, shape: .vertical))
         #expect(abs(cut.asset.duration.seconds - 4.13) < 0.002)
-        let levels = try await loudness(cut, stepMs: 5)
+        let levels = try await Self.loudness(cut, stepMs: 5)
         let usual = levels.sorted()[levels.count / 2]
         for join in [1.0, 1.7, 2.83, 3.23, 3.73] {
             let near = levels[Int(join * 200) - 8..<Int(join * 200) + 8]

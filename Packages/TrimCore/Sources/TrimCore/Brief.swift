@@ -82,8 +82,10 @@ public enum BriefChecker {
         struct Seen: Encodable {
             let timeline: Timeline
             let captions: CaptionSettings
+            let texts: [TextOverlay]?
+            let inserts: [Insert]?
         }
-        return StableHash.of(Seen(timeline: state.timeline(in: material), captions: state.captions))
+        return StableHash.of(Seen(timeline: state.timeline(in: material), captions: state.captions, texts: state.texts, inserts: state.inserts))
     }
 
     private struct Heard {

@@ -42,9 +42,9 @@ public enum SoundReader {
         }
     }
 
-    /// Streams the sound as 16 kHz mono, with the position of each batch's first sample. Returns false without sound.
-    private static func read(_ url: URL, range: MediaRange? = nil,
-                             _ body: (UnsafeBufferPointer<Float>, Int) throws -> Void) async throws -> Bool {
+    /// Streams the sound as mono, 16 kHz unless told otherwise, with the position of each batch's first sample. Returns false without sound.
+    static func read(_ url: URL, range: MediaRange? = nil, rate: Double = rate,
+                     _ body: (UnsafeBufferPointer<Float>, Int) throws -> Void) async throws -> Bool {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return false }
         let reader = try AVAssetReader(asset: asset)

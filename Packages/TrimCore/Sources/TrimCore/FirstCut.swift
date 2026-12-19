@@ -375,7 +375,7 @@ public enum FirstCutBuilder {
                     return Word(id: WordID("\(clips[part.clip].asset.id)-w\(wordCount[part.clip])"), text: word.text,
                                 range: word.range, isUncertain: (word.confidence ?? 1) < tuning.uncertainWord)
                 }
-                title = words.prefix(6).map(\.text).joined(separator: " ") + (words.count > 6 ? "…" : "")
+                title = SourceMaterial.title(words)
             }
             let owner = part.phrase.flatMap { finder.attached[$0] }.map { phrases[$0].segment }
             return SourceSegment(id: part.id, assetID: clips[part.clip].asset.id, range: part.range,
@@ -415,6 +415,8 @@ public enum FirstCutBuilder {
 
         var state = EditState(order: order, chosenTakes: chosen, brief: brief)
         state.style = style
+        // One switch in Sound turns it off.
+        if clips.contains(where: \.asset.hasAudio) { state.sound = SoundSettings(isClean: true) }
         for part in parts {
             if part.isMarked {
                 state.edits[part.id] = SegmentEdit(choice: .kept, author: .creator, isProtected: true)

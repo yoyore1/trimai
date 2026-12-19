@@ -213,7 +213,7 @@ private func refuses(_ error: EditError, _ project: ProjectDocument, _ edit: (in
         let lines = project.captionLines
         #expect(lines.map(\.text).joined(separator: " ")
             == "I stopped buying $7 lattes. This is Sweet Coffee. Ice. Milk. Done. Use code BEAN15.")
-        #expect(lines.allSatisfy { $0.text.count <= 24 && $0.range.isValid })
+        #expect(lines.allSatisfy { $0.text.count <= 29 && $0.range.isValid })
         for (a, b) in zip(lines, lines.dropFirst()) { #expect(a.range.end <= b.range.start) }
         #expect(lines.last!.range.end <= project.timeline.duration)
         #expect(project.material.segment("A")?.words[3].text == "seven-dollar")

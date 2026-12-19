@@ -55,6 +55,8 @@ public struct ExportRecord: Hashable, Codable, Sendable {
 public struct ProposalPreview: Sendable {
     public let proposal: Proposal
     public let state: EditState
+    /// The footage with the suggestion's own splits.
+    public let material: SourceMaterial
     public let before: MediaTime
     public let after: MediaTime
     public let results: [RequirementResult]
@@ -69,6 +71,9 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
     /// Hand-written sample data. The interface must label it.
     public let isSample: Bool
     public let createdAt: Date
+    /// The footage as it was read, before anything was split.
+    private var footage: SourceMaterial
+    /// The footage with the splits of the edit on screen. Every moment the edit can name is in here.
     public private(set) var material: SourceMaterial
     public private(set) var versions: [Version]
     public private(set) var currentVersionID: VersionID
@@ -77,7 +82,12 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
     /// A new project takes only what it is given. Nothing carries over from another client's work.
     public init(id: ProjectID = .unique(), title: String, material: SourceMaterial, firstCut: EditState,
                 isSample: Bool = false, createdAt: Date = Date()) throws {
-        try material.validate()
+        try self.init(id: id, title: title, footage: material, firstCut: firstCut, isSample: isSample, createdAt: createdAt)
+    }
+
+    private init(id: ProjectID = .unique(), title: String, footage: SourceMaterial, firstCut: EditState, isSample: Bool, createdAt: Date) throws {
+        try footage.validate()
+        let material = try footage.splitting(firstCut.splits)
         try firstCut.validate(in: material)
         guard !firstCut.timeline(in: material).clips.isEmpty else { throw EditError.wouldRemoveEverything }
         schemaVersion = Self.currentSchema
@@ -85,11 +95,47 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         self.title = title
         self.isSample = isSample
         self.createdAt = createdAt
+        self.footage = footage
         self.material = material
         let version = Version(number: 1, parent: nil, state: firstCut, summary: "First cut")
         versions = [version]
         currentVersionID = version.id
         exports = []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, id, title, isSample, createdAt, versions, currentVersionID, exports
+        case footage = "material"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try box.decode(Int.self, forKey: .schemaVersion)
+        id = try box.decode(ProjectID.self, forKey: .id)
+        title = try box.decode(String.self, forKey: .title)
+        isSample = try box.decode(Bool.self, forKey: .isSample)
+        createdAt = try box.decode(Date.self, forKey: .createdAt)
+        footage = try box.decode(SourceMaterial.self, forKey: .footage)
+        versions = try box.decode([Version].self, forKey: .versions)
+        currentVersionID = try box.decode(VersionID.self, forKey: .currentVersionID)
+        exports = try box.decode([ExportRecord].self, forKey: .exports)
+        material = footage
+        // A damaged file is reported by validate(), which runs after every load.
+        if versions.contains(where: { $0.id == currentVersionID && $0.revisions.indices.contains($0.position) }) {
+            material = try footage.splitting(state.splits)
+        }
+    }
+
+    /// The footage an edit of this project was made with.
+    public func material(for state: EditState) throws -> SourceMaterial {
+        state.splits == self.state.splits ? material : try footage.splitting(state.splits)
+    }
+
+    /// Splits belong to the edit, so undoing one, or opening another version, changes which moments there are.
+    private mutating func edit(_ change: (inout ProjectDocument) throws -> Void) throws {
+        let before = state.splits
+        try change(&self)
+        if state.splits != before { material = try footage.splitting(state.splits) }
     }
 
     // MARK: Reading
@@ -124,12 +170,13 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         for id in proposal.requiresReview where !known.contains(id) { throw EditError.unknownRequirement(id) }
 
         let next = try state.applying(proposal.operations, origin: .proposal, material: material)
-        let after = next.timeline(in: material)
+        let after = try next.timeline(in: material(for: next))
         for id in proposal.preserve {
             let before = timeline.clips(for: id).map(\.source)
             guard before.isEmpty || after.clips(for: id).map(\.source) == before else { throw EditError.breaksPreserve(id) }
         }
-        return ProposalPreview(proposal: proposal, state: next, before: timeline.duration, after: after.duration,
+        let material = try material(for: next)
+        return ProposalPreview(proposal: proposal, state: next, material: material, before: timeline.duration, after: after.duration,
                                results: BriefChecker.results(for: next, material: material))
     }
 
@@ -140,7 +187,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
     /// Adds a newly filmed line and puts it in this version, protected. Other versions don't change.
     public mutating func addPickup(_ asset: SourceAsset, segments: [SourceSegment], after anchor: SegmentID?) throws {
         guard !isCurrentRevisionSaved else { throw EditError.versionIsSaved(currentVersionID) }
-        let grown = try material.adding(asset, segments: segments)
+        let grown = try footage.adding(asset, segments: segments)
         var next = state
         var position = next.order.count
         if let anchor {
@@ -152,19 +199,20 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         for segment in segments where segment.kind != .silence {
             next.edits[segment.id] = SegmentEdit(choice: .kept, author: .creator, isProtected: true)
         }
-        try next.validate(in: grown)
-        material = grown
+        let divided = try grown.splitting(next.splits)
+        try next.validate(in: divided)
+        (footage, material) = (grown, divided)
         try commit(next, summary: "Added a pickup")
     }
 
     public mutating func undo() throws {
         guard version.canUndo else { throw EditError.nothingToUndo }
-        versions[currentIndex].position -= 1
+        try edit { $0.versions[$0.currentIndex].position -= 1 }
     }
 
     public mutating func redo() throws {
         guard version.canRedo else { throw EditError.nothingToRedo }
-        versions[currentIndex].position += 1
+        try edit { $0.versions[$0.currentIndex].position += 1 }
     }
 
     private mutating func commit(_ next: EditState, summary: String) throws {
@@ -175,7 +223,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         version.revisions.append(Revision(number: version.nextRevision, summary: summary, state: next))
         version.nextRevision += 1
         version.position = version.revisions.count - 1
-        versions[currentIndex] = version
+        try edit { $0.versions[$0.currentIndex] = version }
     }
 
     // MARK: Versions and saved files
@@ -189,13 +237,13 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         let child = Version(number: number, parent: parentID, state: parent.current.state,
                             summary: "Copied from version \(parent.number)")
         versions.append(child)
-        currentVersionID = child.id
+        try edit { $0.currentVersionID = child.id }
         return child.id
     }
 
     public mutating func open(_ id: VersionID) throws {
         guard version(id) != nil else { throw EditError.unknownVersion(id) }
-        currentVersionID = id
+        try edit { $0.currentVersionID = id }
     }
 
     /// For example "Sweet-Coffee-V2-Hook2-Clean.mp4".
@@ -218,7 +266,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
 
     /// The same footage and current edit as a separate project. Saved files and history stay with the original.
     public func duplicated(title: String, date: Date = Date()) throws -> ProjectDocument {
-        try ProjectDocument(title: title, material: material, firstCut: state, isSample: isSample, createdAt: date)
+        try ProjectDocument(title: title, footage: footage, firstCut: state, isSample: isSample, createdAt: date)
     }
 
     /// Call only after the file has been rendered and checked. `revision` is the one that was rendered, which
@@ -237,7 +285,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
 
     public func validate() throws {
         func fail(_ reason: String) -> EditError { .invalidProject(reason) }
-        try material.validate()
+        try footage.validate()
         guard !versions.isEmpty, Set(versions.map(\.id)).count == versions.count else {
             throw fail("The list of versions is damaged")
         }
@@ -249,7 +297,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
             }
             for revision in version.revisions {
                 guard revision.hash == StableHash.of(revision.state) else { throw fail("A saved edit has been altered") }
-                try revision.state.validate(in: material)
+                try revision.state.validate(in: footage.splitting(revision.state.splits))
             }
         }
     }

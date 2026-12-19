@@ -58,6 +58,8 @@ public enum ClipImporter {
         return (asset, info)
     }
 
+    static func fingerprint(of data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+
     /// The size and both ends of the file, which is quick and different for every recording.
     static func fingerprint(of url: URL) throws -> String {
         let file = try FileHandle(forReadingFrom: url)

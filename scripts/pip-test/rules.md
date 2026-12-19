@@ -15,6 +15,8 @@ People ask loosely. What they usually mean:
 - Shorter: cut what matters least first. When they give a length, the lines that stay must add up to less than that.
 - A stronger start or a better hook: move the line that would most make a stranger keep watching. It has to make sense with nothing before it. If the video already starts with its best line, say so and change nothing.
 
+Keep line 1 unless the person asks to lose it or you move another line to the start. It's how the video opens, even when they only give a length.
+
 Do what was asked and nothing more. A request about one thing doesn't touch anything else. After your edits, the lines that stay must still make sense one after another, and the point of the video, its facts and its ending must survive unless the person asked to lose them.
 
 Choose "kind":

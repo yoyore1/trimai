@@ -61,6 +61,8 @@ public struct SegmentEdit: Hashable, Codable, Sendable {
     /// Parts cut out of the middle, in the original clip's time, in order.
     public var holes: [MediaRange] = []
     public var zoom: Zoom?
+    /// A percentage for this moment alone. Nil follows the whole video.
+    public var speed: Int?
 
     public init(choice: Choice? = nil, author: Author? = nil, reason: CutReason? = nil, isProtected: Bool = false) {
         self.choice = choice
@@ -76,7 +78,18 @@ public enum TimelineSlot: Hashable, Codable, Sendable {
     case takes(TakeGroupID)
 }
 
-public enum CaptionStyle: String, Codable, Sendable, CaseIterable { case classic, box, highlight }
+public enum CaptionStyle: String, Codable, Sendable, CaseIterable {
+    case classic, box, highlight, bold, marker, word
+
+    /// How many letters fit on one line.
+    var longestLine: Int {
+        switch self {
+        case .classic, .box, .highlight, .marker: 24
+        case .bold: 17
+        case .word: 0
+        }
+    }
+}
 public enum CaptionPlacement: String, Codable, Sendable, CaseIterable { case top, middle, bottom }
 
 public struct CaptionSettings: Hashable, Codable, Sendable {
@@ -112,6 +125,14 @@ public struct EditState: Hashable, Codable, Sendable {
     public var confirmations: [RequirementID: String] = [:]
     /// Review prompts the creator has dealt with. Kept sorted so equal edits have equal hashes.
     public var reviewed: [String] = []
+
+    // Everything below came later. It is nil until it's used, so projects saved before it existed keep their fingerprints.
+    /// Moments divided in two, in the order it was done.
+    public var splits: [Split]?
+    public var speed: Int?
+    public var sound: SoundSettings?
+    public var texts: [TextOverlay]?
+    public var inserts: [Insert]?
 
     public init(order: [TimelineSlot], chosenTakes: [TakeGroupID: SegmentID] = [:], brief: Brief? = nil) {
         self.order = order
@@ -171,9 +192,11 @@ public struct EditState: Hashable, Codable, Sendable {
                 guard length > .zero else { continue }
                 range = MediaRange(start: range.start, end: min(range.end, range.start + length))
             }
+            let pace = edit?.speed ?? speed ?? 100
             for piece in range.removing(edit?.holes ?? []) {
-                clips.append(TimelineClip(segmentID: id, assetID: segment.assetID, source: piece, start: cursor))
-                cursor += piece.duration
+                let clip = TimelineClip(segmentID: id, assetID: segment.assetID, source: piece, start: cursor, speed: pace == 100 ? nil : pace)
+                clips.append(clip)
+                cursor = clip.end
             }
         }
         return Timeline(clips: clips)
@@ -226,7 +249,9 @@ public struct EditState: Hashable, Codable, Sendable {
                 guard part.isValid, segment.range.contains(part) else { throw EditError.invalidRange(id) }
             }
             if let zoom = edit.zoom, !zoom.isValid { throw EditError.outOfBounds("zoom") }
+            if let speed = edit.speed, !Speed.choices.contains(speed) { throw EditError.outOfBounds("speed") }
         }
+        try validateExtras(in: material)
         let words = Set(material.segments.flatMap(\.words).map(\.id))
         for id in captions.corrections.keys where !words.contains(id) { throw EditError.unknownWord(id) }
     }

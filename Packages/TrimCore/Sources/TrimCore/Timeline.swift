@@ -7,8 +7,22 @@ public struct TimelineClip: Hashable, Codable, Sendable {
     public let source: MediaRange
     /// Where it starts in the finished cut.
     public let start: MediaTime
+    /// A percentage. Nil is the speed it was filmed at.
+    public let speed: Int?
 
-    public var end: MediaTime { start + source.duration }
+    init(segmentID: SegmentID, assetID: AssetID, source: MediaRange, start: MediaTime, speed: Int? = nil) {
+        self.segmentID = segmentID
+        self.assetID = assetID
+        self.source = source
+        self.start = start
+        self.speed = speed
+    }
+
+    public var duration: MediaTime { source.duration.atSpeed(speed ?? 100) }
+    public var end: MediaTime { start + duration }
+    /// When a moment of the original is seen in the cut, and the other way round.
+    public func time(ofSource time: MediaTime) -> MediaTime { start + (time - source.start).atSpeed(speed ?? 100) }
+    public func source(at time: MediaTime) -> MediaTime { source.start + (time - start).footage(atSpeed: speed ?? 100) }
     public var range: MediaRange { MediaRange(start: start, end: end) }
 }
 
@@ -41,13 +55,13 @@ public struct Timeline: Hashable, Codable, Sendable {
     /// Used by Compare to show the same instant in the original.
     public func sourceTime(at time: MediaTime) -> (asset: AssetID, time: MediaTime)? {
         guard let clip = clip(at: time) else { return nil }
-        return (clip.assetID, clip.source.start + (time - clip.start))
+        return (clip.assetID, clip.source(at: time))
     }
 
     /// Nil when that instant of the original isn't in the cut.
     public func timelineTime(forSource time: MediaTime, in asset: AssetID) -> MediaTime? {
         guard let clip = clips.first(where: { $0.assetID == asset && $0.source.contains(time) }) else { return nil }
-        return clip.start + (time - clip.source.start)
+        return clip.time(ofSource: time)
     }
 }
 
@@ -63,9 +77,8 @@ extension Timeline {
         clips.flatMap { clip -> [KeptWord] in
             (material.segment(clip.segmentID)?.words ?? []).compactMap { word in
                 guard clip.source.contains(word.range) else { return nil }
-                let start = clip.start + (word.range.start - clip.source.start)
                 return KeptWord(word: word, segmentID: clip.segmentID,
-                                range: MediaRange(start: start, end: start + word.range.duration))
+                                range: MediaRange(start: clip.time(ofSource: word.range.start), end: clip.time(ofSource: word.range.end)))
             }
         }
     }
@@ -98,17 +111,17 @@ public struct CaptionLine: Hashable, Sendable {
 public enum CaptionBuilder {
     /// Lines come only from words still heard in the cut, so captions can't show a removed line.
     public static func lines(for timeline: Timeline, material: SourceMaterial, settings: CaptionSettings,
-                             maxCharacters: Int = 24,
                              longestPause: MediaTime = .milliseconds(600),
                              shortestLine: MediaTime = .milliseconds(700)) -> [CaptionLine] {
         guard settings.isOn else { return [] }
+        let maxCharacters = settings.style.longestLine
         var groups: [[CaptionWord]] = []
         var segment: SegmentID?
         for kept in timeline.keptWords(in: material) {
             let word = CaptionWord(id: kept.word.id, text: settings.corrections[kept.word.id] ?? kept.word.text,
                                    range: kept.range)
             let length = (groups.last ?? []).reduce(0) { $0 + $1.text.count + 1 } + word.text.count
-            if let last = groups.last?.last, segment == kept.segmentID, length <= maxCharacters,
+            if let last = groups.last?.last, segment == kept.segmentID, length <= maxCharacters, !SpokenText.endsSentence(last.text),
                word.range.start - last.range.end <= longestPause {
                 groups[groups.count - 1].append(word)
             } else {
@@ -116,6 +129,7 @@ public enum CaptionBuilder {
             }
             segment = kept.segmentID
         }
+        if settings.style != .word { joinLoneWords(&groups, maxCharacters: maxCharacters, longestPause: longestPause) }
         return groups.enumerated().map { index, words in
             let start = words[0].range.start
             var end = words[words.count - 1].range.end
@@ -123,6 +137,22 @@ public enum CaptionBuilder {
             let limit = index + 1 < groups.count ? groups[index + 1][0].range.start : timeline.duration
             end = min(max(end, start + shortestLine), max(end, limit))
             return CaptionLine(words: words, range: MediaRange(start: start, end: end))
+        }
+    }
+
+    /// One word by itself at the end of a sentence looks like a mistake. It joins the line before, or takes that line's last word with it.
+    private static func joinLoneWords(_ groups: inout [[CaptionWord]], maxCharacters: Int, longestPause: MediaTime) {
+        for index in groups.indices.dropFirst().reversed() where groups[index].count == 1 {
+            let (before, lone) = (groups[index - 1], groups[index][0])
+            guard let last = before.last, !SpokenText.endsSentence(last.text), lone.range.start - last.range.end <= longestPause,
+                  before.count > 1 else { continue }
+            if before.reduce(lone.text.count, { $0 + $1.text.count + 1 }) <= maxCharacters + 5 {
+                groups[index - 1].append(lone)
+                groups.remove(at: index)
+            } else if before.count > 2 {
+                groups[index - 1].removeLast()
+                groups[index].insert(last, at: 0)
+            }
         }
     }
 }

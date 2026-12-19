@@ -22,7 +22,7 @@ public enum CutExporter {
         let folder = destination.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try checkSpace(in: folder, for: plan.duration)
-        let shortest = plan.pieces.map(\.source.duration.seconds).min() ?? 0
+        let shortest = plan.pieces.map(\.duration.seconds).min() ?? 0
         TestNotes.add("Saving \(plan.pieces.count) pieces, \(Self.exact(plan.duration.seconds)) s in all, the shortest \(Self.exact(shortest)) s")
         let cut = try await CutRenderer.render(plan, captionFont: captionFont)
         let temporary = folder.appendingPathComponent(".\(UUID().uuidString).mp4")
