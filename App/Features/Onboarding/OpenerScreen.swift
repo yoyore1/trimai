@@ -341,13 +341,18 @@ private struct SpliceBar: View {
         case .quiet: (Color(hex: 0x8DF4D6), piece.isPlaying ? Color(hex: 0x107E61) : Color(hex: 0x2DB78E).opacity(0.33))
         case .kept: piece.isFinal ? (Color(hex: 0xFFD8C4), Color(hex: 0xE2672E).opacity(0.63)) : (.white, .white.opacity(0.2))
         }
+        // Every measurement here is a Double. Mixing them with widths in one sum takes an older Swift far too long.
         return Canvas { canvas, size in
             let count = Int(size.width / 5)
-            for index in 0..<max(count, 0) {
+            guard count > 0 else { return }
+            let full = Double(size.height)
+            let step = Double(size.width) / Double(count)
+            for index in 0..<count {
                 let seed = Double(index) * 3.7 + Double(piece.id.rawValue.count)
-                let height = size.height * (piece.isSilent ? 0.14 : 0.2 + 0.62 * abs(sin(seed)))
-                let x = (Double(index) + 0.5) * size.width / Double(count)
-                canvas.fill(Path(roundedRect: CGRect(x: x - 1, y: (size.height - height) / 2, width: 2, height: height), cornerRadius: 1), with: .color(colours.0))
+                let share: Double = piece.isSilent ? 0.14 : 0.2 + 0.62 * abs(sin(seed))
+                let height = full * share
+                let bar = CGRect(x: (Double(index) + 0.5) * step - 1, y: (full - height) / 2, width: 2, height: height)
+                canvas.fill(Path(roundedRect: bar, cornerRadius: 1), with: .color(colours.0))
             }
         }
         .background(colours.1, in: .rect(cornerRadius: 5, style: .continuous))

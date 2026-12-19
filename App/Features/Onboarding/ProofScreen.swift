@@ -169,6 +169,9 @@ struct ProofScreen: View {
             let total = max(slots.reduce(0) { $0 + $1.range.duration.seconds }, 0.1)
             let focus = focus(in: project)?.segment.id
             HStack(spacing: 4) {
+                // Widths are CGFloat and lengths are Double, so the crossing is written out for an older Swift.
+                let gaps = 4 * Double(slots.count - 1)
+                let room = Double(space.size.width) - gaps
                 ForEach(slots, id: \.id) { segment in
                     let isIn = project.timeline.clip(for: segment.id) != nil
                     let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -180,7 +183,7 @@ struct ProofScreen: View {
                     .overlay {
                         if segment.id == focus { shape.strokeBorder(isIn ? Palette.action : Palette.apricot, style: StrokeStyle(lineWidth: isIn ? 2.5 : 3, dash: isIn ? [] : [5, 4])) }
                     }
-                    .frame(width: max((space.size.width - 4 * Double(slots.count - 1)) * segment.range.duration.seconds / total, 20))
+                    .frame(width: CGFloat(max(room * segment.range.duration.seconds / total, 20)))
                 }
             }
         }
