@@ -48,11 +48,13 @@ struct Filmstrip: View {
 
     private func length(_ piece: Piece) -> CGFloat {
         guard editor.player.duration > 0 else { return 0 }
-        return width * scale * piece.source.duration.seconds / editor.player.duration
+        return width * scale * CGFloat(piece.source.duration.seconds / editor.player.duration)
     }
 
     private func group(_ piece: Piece) -> some View {
         let length = length(piece)
+        let corner = max(length - 3, 2)
+        let whole = editor.player.duration
         return HStack(spacing: 0) {
             ForEach(times(piece, length), id: \.self) { time in
                 Group {
@@ -61,10 +63,10 @@ struct Filmstrip: View {
                 .frame(width: Self.frameWidth, height: Self.height).clipped()
             }
         }
-        .frame(width: max(length - 3, 2), height: Self.height, alignment: .leading)
+        .frame(width: corner, height: Self.height, alignment: .leading)
         .overlay { if piece.isCut { Color(hex: 0x18191D).opacity(0.66) } }
-        .clipShape(.rect(cornerRadius: min(7, max(length - 3, 2) / 2), style: .continuous))
-        .offset(x: editor.player.duration > 0 ? width * scale * piece.start / editor.player.duration : 0)
+        .clipShape(.rect(cornerRadius: min(7, corner / 2), style: .continuous))
+        .offset(x: whole > 0 ? width * scale * CGFloat(piece.start / whole) : 0)
     }
 
     private func times(_ piece: Piece, _ length: CGFloat) -> [MediaTime] {
@@ -72,7 +74,7 @@ struct Filmstrip: View {
         let count = max(1, Int((length / Self.frameWidth).rounded(.up)))
         return (0..<count).map { index in
             let share = min((CGFloat(index) + 0.5) * Self.frameWidth / length, 0.95)
-            return piece.source.start + MediaTime(rounding: piece.source.duration.seconds * share)
+            return piece.source.start + MediaTime(rounding: piece.source.duration.seconds * Double(share))
         }
     }
 
@@ -145,7 +147,7 @@ private struct Sliding<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        let share = player.duration > 0 ? min(max(player.time / player.duration, 0), 1) : 0
+        let share = CGFloat(player.duration > 0 ? min(max(player.time / player.duration, 0), 1) : 0)
         let isZoomed = scale > 1.01
         content
             .offset(x: isZoomed ? width / 2 - width * scale * share : 0)
