@@ -424,9 +424,15 @@ import Testing
         var project = try coffee()
         #expect(project.openReviewItems.map(\.id) == ["quiet:pour"])
         try project.apply([.chooseTake(group: "opening", take: "B")], summary: "B")
-        #expect(Set(project.openReviewItems.map(\.id)) == ["quiet:pour", "dropped:code", "brief:spoken-offer"])
+        #expect(project.openReviewItems.map(\.id) == ["brief:spoken-offer", "quiet:pour"], "The missing line counts once")
         try project.apply([.keepRange("pour"), .restoreRange("code")], summary: "Settled")
         #expect(project.openReviewItems.isEmpty)
+    }
+
+    @Test func aLineThatLeftWithItsTakeIsWorthAskingAboutWithoutABrief() throws {
+        var project = try coffee()
+        try project.apply([.setBrief(nil), .keepRange("pour"), .chooseTake(group: "opening", take: "B")], summary: "B, no brief")
+        #expect(project.openReviewItems.map(\.id) == ["dropped:code"])
     }
 
     @Test func captionsHoldLongEnoughToRead() throws {

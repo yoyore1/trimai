@@ -13,7 +13,7 @@ final class ScreenTests: XCTestCase {
         phone.snap("create")
 
         // There is no camera on a simulator, so this is what someone without one sees.
-        phone.app.buttons.matching(identifier: "record").allElementsBoundByIndex.last?.tap()
+        phone.tap(inFront: "record")
         phone.find("camera-blocked")
         phone.settle()
         phone.snap("no camera")
@@ -34,13 +34,14 @@ final class ScreenTests: XCTestCase {
         phone.expect("current-line", says: "I stopped buying lattes.")
         phone.settle(1)
         phone.snap("rehearsal")
-        phone.tap("record-button")
-        phone.settle(1.5)
         phone.tap(button: "Next line")
         phone.expect("current-line", says: "This is Sweet Coffee.")
-        phone.snap("rehearsing")
+
+        // Once it starts, the script goes back to the top, moves by itself and stops at the end.
         phone.tap("record-button")
-        phone.expect(button: "Record it")
+        phone.settle(1.5)
+        phone.snap("rehearsing")
+        phone.expect(button: "Record it", within: 40)
         phone.settle()
         phone.snap("rehearsal finished")
     }
@@ -77,7 +78,11 @@ final class ScreenTests: XCTestCase {
         request.tap()
         request.typeText("Tighten the pauses")
         phone.tap("pip-send")
-        phone.find("pip-title")
+        // The sample's pauses are already gone, and Pip says so instead of pretending.
+        phone.expect("pip-answer", says: "no ordinary pauses left")
+        phone.snap("pip has nothing to change")
+        phone.tap(button: "Zoom in on the opening")
+        phone.expect("pip-title", says: "opening")
         phone.settle(1)
         phone.snap("pip’s suggestion")
         phone.tap("pip-apply")

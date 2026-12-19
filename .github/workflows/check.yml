@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [packages, app, release, dark, small, large]
+        part: [packages, release, app, screens, dark, small, large]
     name: ${{ matrix.part }}
     runs-on: macos-26
     timeout-minutes: 45

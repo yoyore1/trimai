@@ -21,6 +21,6 @@ The camera, spoken words and haptics need a real iPhone.
 
 ## Check it
 
-`scripts/check.sh` tests the packages and the app, and looks for anything private in the release version. The same file runs on GitHub after every push.
+`scripts/check.sh` tests the packages, the app and every screen, and looks for anything private in the release version. The same file runs on GitHub after every push.
 
 [PROGRESS.md](PROGRESS.md) says what has been proven and what hasn't. [PLAN.md](PLAN.md) has the milestones and [DECISIONS.md](DECISIONS.md) the reasons behind them.

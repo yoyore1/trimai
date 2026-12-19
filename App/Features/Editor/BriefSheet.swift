@@ -36,6 +36,8 @@ struct BriefSheet: View {
         }
         .padding(.bottom, 14)
         ListBox { ForEach(results, id: \.requirement.id) { row($0) } }
+        let moments = editor.project.openReviewItems.count - open
+        if moments > 0 { Button("Check \(TimeText.count(moments, "moment"))") { editor.sheet = .review }.buttonStyle(.soft).padding(.top, 12) }
         HStack(spacing: 10) {
             Button("Edit checks") { isEditing = true }
             Button("Remove brief") { editor.apply([.setBrief(nil)], "Removed the brief") }

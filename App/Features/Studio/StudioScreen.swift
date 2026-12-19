@@ -256,6 +256,8 @@ extension ProjectDocument {
     var metaText: String {
         let length = TimeText.clock(timeline.duration)
         if isCurrentRevisionSaved { return "\(length) · Version \(version.number)" }
+        let brief = briefResults.filter(\.needsAttention).count
+        if brief > 0 { return "\(length) · \(TimeText.count(brief, "brief item")) to check" }
         let open = openReviewItems.count
         return open == 0 ? "\(length) · Ready to save" : "\(length) · \(TimeText.count(open, "moment")) to check"
     }
@@ -267,6 +269,7 @@ extension ProcessingJob {
     var statusText: String {
         switch stage {
         case .waiting: "Waiting its turn"
+        case .downloading: "Downloading speech files"
         case .listening: "Listening"
         case .watching: "Watching the quiet parts"
         case .cutting: "Making the cut"

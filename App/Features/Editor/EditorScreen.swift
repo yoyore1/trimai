@@ -138,7 +138,8 @@ private struct EditorContent: View {
         let items = editor.project.openReviewItems
         let brief = items.filter { if case .requirement = $0.kind { true } else { false } }
         if !items.isEmpty {
-            let isBrief = brief.count == items.count
+            // Something the brief needs comes before a moment that's probably fine.
+            let isBrief = !brief.isEmpty
             Button { editor.sheet = isBrief ? .brief : .review } label: {
                 HStack(spacing: 9) {
                     Image(isBrief ? "TrimScout" : "TrimPipFace").resizable().scaledToFit().frame(width: 26, height: 26)

@@ -4,7 +4,7 @@ import TrimCore
 import TrimMedia
 @testable import TrimAI
 
-@Suite("Library and first cuts", .timeLimit(.minutes(5))) @MainActor struct LibraryTests {
+@Suite("Library and first cuts", .timeLimit(.minutes(3))) @MainActor struct LibraryTests {
     private let library = TestLibrary()
     private let kitchen = ScriptedListener(lines: [("Watch what this does", 1000, 2500), ("And that is the whole trick.", 5000, 7000)])
 

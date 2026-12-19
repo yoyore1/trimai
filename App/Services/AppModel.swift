@@ -417,6 +417,7 @@ final class AppModel {
 
     private func advance(_ id: ProjectID, to stage: FootageAnalyst.Stage) {
         let next: ProcessingJob.Stage = switch stage {
+        case .downloading: .downloading
         case .listening: .listening
         case .watching: .watching
         case .cutting: .cutting

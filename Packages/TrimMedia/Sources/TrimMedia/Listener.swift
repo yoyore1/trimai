@@ -14,7 +14,13 @@ public enum ListeningError: Error, Equatable, Sendable {
 
 /// Turns a plain recording into timed words, measured from its start.
 public protocol Listening: Sendable {
+    /// Fetches what the phone still needs to read this language. Calls back first if that takes a download.
+    func prepare(for locale: Locale, onDownload: @Sendable () async -> Void) async
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord]
+}
+
+extension Listening {
+    public func prepare(for locale: Locale, onDownload: @Sendable () async -> Void) async {}
 }
 
 /// Uses the best speech recognition the phone has. Sound never leaves the device.
@@ -33,6 +39,10 @@ public struct DeviceListener: Listening {
     init(newer: @escaping @Sendable (URL, Locale) async throws -> [HeardWord]?,
          older: @escaping @Sendable (URL, Locale) async throws -> [HeardWord]) {
         (self.newer, self.older) = (newer, older)
+    }
+
+    public func prepare(for locale: Locale, onDownload: @Sendable () async -> Void) async {
+        if #available(iOS 26, macOS 26, *) { await NewerListener().prepare(for: locale, onDownload: onDownload) }
     }
 
     public func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
@@ -54,7 +64,10 @@ public struct DeviceListener: Listening {
     /// The languages this phone can read by itself, or could after a download from Apple.
     public static func languages() async -> [Locale] {
         var found = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition ?? false }
-        if #available(iOS 26, macOS 26, *), SpeechTranscriber.isAvailable { found += await SpeechTranscriber.supportedLocales }
+        if #available(iOS 26, macOS 26, *) {
+            if SpeechTranscriber.isAvailable { found += await SpeechTranscriber.supportedLocales }
+            found += await DictationTranscriber.supportedLocales
+        }
         var seen: Set<String> = []
         return found.filter { seen.insert($0.identifier(.bcp47)).inserted }.sorted { $0.identifier < $1.identifier }
     }
@@ -77,26 +90,69 @@ enum LanguageMatch {
     }
 }
 
-/// Apple's newer recogniser, which is built for long recordings.
+/// Apple's newer recognisers, which are built for long recordings.
 @available(iOS 26, macOS 26, *)
 struct NewerListener {
-    /// Nil when this phone or language doesn't support it.
-    func words(in recording: URL, locale: Locale) async throws -> [HeardWord]? {
-        guard SpeechTranscriber.isAvailable, let supported = LanguageMatch.best(for: locale, in: await SpeechTranscriber.supportedLocales) else { return nil }
-        let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [],
-                                            attributeOptions: [.audioTimeRange, .transcriptionConfidence])
+    /// The first is the better one. The second works on older phones too.
+    private enum Recogniser: Sendable {
+        case speech(SpeechTranscriber), dictation(DictationTranscriber)
+
+        var module: any SpeechModule {
+            switch self {
+            case .speech(let transcriber): transcriber
+            case .dictation(let transcriber): transcriber
+            }
+        }
+
+        func words() async throws -> [HeardWord] {
+            var words: [HeardWord] = []
+            switch self {
+            case .speech(let transcriber): for try await result in transcriber.results where result.isFinal { words += NewerListener.words(in: result.text) }
+            case .dictation(let transcriber): for try await result in transcriber.results where result.isFinal { words += NewerListener.words(in: result.text) }
+            }
+            return words
+        }
+    }
+
+    /// Nil when this phone or language has neither.
+    private func recogniser(for locale: Locale) async -> Recogniser? {
+        if SpeechTranscriber.isAvailable, let supported = LanguageMatch.best(for: locale, in: await SpeechTranscriber.supportedLocales) {
+            return .speech(SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [],
+                                             attributeOptions: [.audioTimeRange, .transcriptionConfidence]))
+        }
+        guard let supported = LanguageMatch.best(for: locale, in: await DictationTranscriber.supportedLocales) else { return nil }
+        return .dictation(DictationTranscriber(locale: supported, contentHints: [], transcriptionOptions: [.punctuation], reportingOptions: [],
+                                               attributeOptions: [.audioTimeRange, .transcriptionConfidence]))
+    }
+
+    /// Nil when everything is already on the phone.
+    private func missingFiles(for module: any SpeechModule) async throws -> AssetInstallationRequest? {
         do {
-            if let download = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await download.downloadAndInstall() }
+            return try await AssetInventory.assetInstallationRequest(supporting: [module])
+        } catch {
+            // An app can only hold a few languages. Letting go of earlier ones makes room for this one.
+            for locale in await AssetInventory.reservedLocales { _ = await AssetInventory.release(reservedLocale: locale) }
+            return try await AssetInventory.assetInstallationRequest(supporting: [module])
+        }
+    }
+
+    /// A problem here comes up again in `words`, which knows what to do instead.
+    func prepare(for locale: Locale, onDownload: @Sendable () async -> Void) async {
+        guard let recogniser = await recogniser(for: locale), let files = try? await missingFiles(for: recogniser.module) else { return }
+        await onDownload()
+        try? await files.downloadAndInstall()
+    }
+
+    func words(in recording: URL, locale: Locale) async throws -> [HeardWord]? {
+        guard let recogniser = await recogniser(for: locale) else { return nil }
+        do {
+            if let files = try await missingFiles(for: recogniser.module) { try await files.downloadAndInstall() }
         } catch {
             try Task.checkCancellation()
             throw ListeningError.needsDownload
         }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let collecting = Task {
-            var words: [HeardWord] = []
-            for try await result in transcriber.results where result.isFinal { words += Self.words(in: result.text) }
-            return words
-        }
+        let analyzer = SpeechAnalyzer(modules: [recogniser.module])
+        let collecting = Task { try await recogniser.words() }
         do {
             if let end = try await analyzer.analyzeSequence(from: AVAudioFile(forReading: recording)) {
                 try await analyzer.finalizeAndFinish(through: end)

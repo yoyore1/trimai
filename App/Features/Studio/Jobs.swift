@@ -96,6 +96,7 @@ struct ProcessingSheet: View {
             Button("Remove this video") { app.cancel(job.id); app.sheet = nil }.buttonStyle(.link).frame(maxWidth: .infinity)
         } else {
             ListBox {
+                if job.stage == .downloading { step("Downloading speech files, just this once", .downloading, job.stage) }
                 step("Listening for your words", .listening, job.stage)
                 step("Watching the quiet parts", .watching, job.stage)
                 step("Making the first cut", .cutting, job.stage)
@@ -105,7 +106,7 @@ struct ProcessingSheet: View {
     }
 
     private func step(_ title: String, _ stage: ProcessingJob.Stage, _ now: ProcessingJob.Stage) -> some View {
-        let order: [ProcessingJob.Stage] = [.waiting, .listening, .watching, .cutting]
+        let order: [ProcessingJob.Stage] = [.waiting, .downloading, .listening, .watching, .cutting]
         let (mine, current) = (order.firstIndex(of: stage)!, order.firstIndex(of: now) ?? 0)
         return HStack(spacing: 12) {
             Group {

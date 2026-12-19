@@ -1,9 +1,10 @@
 #!/bin/bash
 # Builds and tests TrimAI on a Mac. GitHub's build machines run this same file.
 #
-#   scripts/check.sh            packages, app and release
+#   scripts/check.sh            packages, app, screens and release
 #   scripts/check.sh packages   the edit engine and the video code
-#   scripts/check.sh app        the app on a simulated iPhone, and the two videos the coffee demonstration makes
+#   scripts/check.sh app        the app's own tests, and the two videos the coffee demonstration makes
+#   scripts/check.sh screens    every screen on a simulated iPhone, from the first run onwards
 #   scripts/check.sh release    that nothing private or unfinished is in the version people would get
 #   scripts/check.sh dark       the same screens in dark mode on the biggest iPhone
 #   scripts/check.sh small      on the smallest iPhone, with Reduce Motion on
@@ -45,15 +46,17 @@ simulator() {
 
 sample() { [ -f Fixtures/SweetCoffee/raw0.mp4 ] || scripts/setup-sample.sh; }
 
-# Starts the phone and builds at the same time.
+# Builds first and starts the phone afterwards. Doing both at once takes GitHub's Macs far longer.
 prepare() {
-  xcrun simctl boot "$1" 2>/dev/null
   sample
   limit 1500 xcodebuild build-for-testing -project TrimAI.xcodeproj -scheme TrimAI -destination "id=$1" -derivedDataPath "$build/app" >"$results/Build.log" 2>&1
   local code=$?
   important <"$results/Build.log"
   result $code "app build"
   [ $code -eq 0 ] && xcrun simctl bootstatus "$1" -b >/dev/null
+  code=$?
+  [ $code -eq 0 ] && echo "The phone is ready"
+  return $code
 }
 
 # run <simulator> <name> <what to test...>
@@ -61,7 +64,7 @@ run() {
   local id="$1" name="$2"; shift 2
   local only=(); for part in "$@"; do only+=("-only-testing:$part"); done
   rm -rf "$results/$name.xcresult" "$results/Screenshots/$name"
-  limit 1200 xcodebuild test-without-building -project TrimAI.xcodeproj -scheme TrimAI -destination "id=$id" -derivedDataPath "$build/app" \
+  limit "${seconds:-900}" xcodebuild test-without-building -project TrimAI.xcodeproj -scheme TrimAI -destination "id=$id" -derivedDataPath "$build/app" \
     -resultBundlePath "$results/$name.xcresult" "${only[@]}" >"$results/$name.log" 2>&1
   local code=$?
   important <"$results/$name.log"
@@ -80,6 +83,8 @@ for test in json.load(open(os.path.join(folder, "manifest.json"))):
     prefix = re.sub(r"\W+", "", test.get("testIdentifier", "").split("/")[-1])
     for item in test.get("attachments", []):
         name = re.sub(r"_\d+_[0-9A-F-]{36}", "", item["suggestedHumanReadableName"])
+        # GitHub turns away the whole upload over one of these.
+        name = re.sub(r'[":<>|*?/\\\r\n]', "", name)
         os.rename(os.path.join(folder, item["exportedFileName"]), os.path.join(folder, f"{prefix} {name}"))
 os.remove(os.path.join(folder, "manifest.json"))
 PYTHON
@@ -99,9 +104,15 @@ app() {
   local id; id="$(simulator "${TRIM_SIMULATOR:-iPhone 17}")"
   say "App on simulator $id"
   prepare "$id" || return
-  run "$id" "Unit" TrimAITests
+  seconds=480 run "$id" "Unit" TrimAITests
   run "$id" "Coffee" TrimAIUITests/CoffeeTests
   videos "$id"
+}
+
+screens() {
+  local id; id="$(simulator "${TRIM_SIMULATOR:-iPhone 17}")"
+  say "Every screen on simulator $id"
+  prepare "$id" || return
   run "$id" "Walkthrough" TrimAIUITests/FirstRunTests TrimAIUITests/ScreenTests
 }
 
@@ -138,8 +149,8 @@ release() {
 }
 
 case "${1:-all}" in
-  packages|app|release|dark|small|large) "$1" ;;
-  all) packages; app; release ;;
-  *) echo "Use packages, app, release, dark, small or large."; exit 2 ;;
+  packages|app|screens|release|dark|small|large) "$1" ;;
+  all) packages; app; screens; release ;;
+  *) echo "Use packages, app, screens, release, dark, small or large."; exit 2 ;;
 esac
 exit $failed

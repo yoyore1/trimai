@@ -26,7 +26,8 @@ public enum JobFailure: String, Codable, Sendable {
 /// Footage on its way to a first cut. Its ID becomes the project's ID.
 public struct ProcessingJob: Hashable, Codable, Sendable, Identifiable {
     public enum Stage: Hashable, Codable, Sendable {
-        case waiting, listening, watching, cutting, failed(JobFailure)
+        /// Downloading happens once for each language, the first time the phone has to read it.
+        case waiting, downloading, listening, watching, cutting, failed(JobFailure)
     }
 
     public let id: ProjectID
@@ -49,7 +50,7 @@ public struct ProcessingJob: Hashable, Codable, Sendable, Identifiable {
         self.createdAt = createdAt
     }
 
-    public var isRunning: Bool { stage == .listening || stage == .watching || stage == .cutting }
+    public var isRunning: Bool { stage != .waiting && failure == nil }
     public var failure: JobFailure? { if case .failed(let reason) = stage { reason } else { nil } }
     public var spans: [SourceSpan] { clips.map(\.span) }
 }

@@ -4,7 +4,7 @@ import Testing
 @testable import TrimCore
 @testable import TrimMedia
 
-/// Only Apple's newer recogniser. The older one asks for permission, which a test runner can't answer.
+/// Only Apple's newer recognisers. The old one asks for permission, which a test runner can't answer.
 private struct NewestOnly: Listening {
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
         if #available(macOS 26, *), let words = try await NewerListener().words(in: recording, locale: locale) { return words }

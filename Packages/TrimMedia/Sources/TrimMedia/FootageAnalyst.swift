@@ -3,7 +3,7 @@ import TrimCore
 
 /// Watches and listens to new footage, then hands what it measured to the edit engine for a first cut.
 public struct FootageAnalyst: Sendable {
-    public enum Stage: Sendable { case listening, watching, cutting }
+    public enum Stage: Sendable { case downloading, listening, watching, cutting }
 
     private let listener: any Listening
 
@@ -38,6 +38,7 @@ public struct FootageAnalyst: Sendable {
         guard clip.asset.hasAudio else {
             return ClipEvidence(asset: clip.asset, selection: clip.selection, words: [], marks: clip.marks)
         }
+        await listener.prepare(for: locale) { await onStage(.downloading) }
         await onStage(.listening)
         let loudness = try await SoundReader.loudness(of: url)
         let words = try await words(in: url, selection: clip.selection, loudness: loudness, locale)

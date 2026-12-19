@@ -66,7 +66,7 @@ import XCTest
 
     /// Waits until a label contains some text, because playback and saving take a moment.
     func expect(_ id: String, says text: String, within seconds: Double = 12, file: StaticString = #filePath, line: UInt = #line) {
-        let element = find(id, file: file, line: line)
+        let element = find(id, within: max(12, seconds), file: file, line: line)
         let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
         if XCTWaiter.wait(for: [wait], timeout: seconds) != .completed {
             snap("wrong \(id)")
@@ -74,8 +74,21 @@ import XCTest
         }
     }
 
-    func expect(button title: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(app.buttons[title].firstMatch.waitForExistence(timeout: 12), "There’s no “\(title)” button", file: file, line: line)
+    func expect(button title: String, within seconds: Double = 12, file: StaticString = #filePath, line: UInt = #line) {
+        if !app.buttons[title].firstMatch.waitForExistence(timeout: seconds) {
+            snap("missing \(title)")
+            XCTFail("There’s no “\(title)” button", file: file, line: line)
+        }
+    }
+
+    /// For a control that also exists on the screen behind a sheet.
+    func tap(inFront id: String, file: StaticString = #filePath, line: UInt = #line) {
+        find(id, file: file, line: line)
+        guard let front = app.buttons.matching(identifier: id).allElementsBoundByIndex.first(where: \.isHittable) else {
+            snap("covered \(id)")
+            return XCTFail("“\(id)” can’t be tapped", file: file, line: line)
+        }
+        front.tap()
     }
 
     /// Keeps a picture with the test results.

@@ -8,6 +8,11 @@ import TrimCore
 private struct ScriptedListener: Listening {
     let lines: [(String, Double, Double)]
     var error: ListeningError?
+    var downloadsFirst = false
+
+    func prepare(for locale: Locale, onDownload: @Sendable () async -> Void) async {
+        if downloadsFirst { await onDownload() }
+    }
 
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
         if let error { throw error }
@@ -74,6 +79,22 @@ private struct ScriptedListener: Listening {
         let file = try await CutExporter.export(RenderPlan(project: project) { home.appendingPathComponent($0.fileName) },
                                                 to: home.appendingPathComponent(project.exportFileName))
         #expect(file.url.lastPathComponent == "Kitchen-V1-Clean.mp4")
+    }
+
+    @Test func everyStageIsReportedAsItHappens() async throws {
+        actor Stages {
+            var seen: [FootageAnalyst.Stage] = []
+            func add(_ stage: FootageAnalyst.Stage) { seen.append(stage) }
+        }
+        let clip = try await TestClip.make(seconds: 3, tones: [0.5...1.5])
+        let asset = SourceAsset(id: "clip", fileName: "clip.mov", duration: .seconds(3), hasAudio: true)
+        for downloads in [true, false] {
+            let stages = Stages()
+            let analyst = FootageAnalyst(listener: ScriptedListener(lines: [("Coffee first", 0.5, 1.5)], downloadsFirst: downloads))
+            _ = try await analyst.project(for: ProcessingJob(title: "Stages", clips: [JobClip(asset: asset)]), originals: { _ in clip }) { await stages.add($0) }
+            let expected: [FootageAnalyst.Stage] = downloads ? [.downloading, .listening, .watching, .cutting] : [.listening, .watching, .cutting]
+            #expect(await stages.seen == expected)
+        }
     }
 
     @Test func withoutPermissionOnlySilencesAreCut() async throws {

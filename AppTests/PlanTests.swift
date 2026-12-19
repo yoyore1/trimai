@@ -8,7 +8,7 @@ import TrimMedia
 private final class BundleMark {}
 
 /// Every state a subscription can be in, against Apple's own test store. No real purchase or price is involved.
-@Suite("Plans and minutes", .serialized, .timeLimit(.minutes(5))) @MainActor struct PlanTests {
+@Suite("Plans and minutes", .serialized, .timeLimit(.minutes(1))) @MainActor struct PlanTests {
     private let store: SKTestSession
     private let library = TestLibrary()
     private let product = "com.example.trimai.monthly"

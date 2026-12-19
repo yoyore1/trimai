@@ -27,7 +27,7 @@
 - The player and the export are built from the same plan, so they can't drift apart.
 - A file counts as saved only after its length, order, sound and last frame are checked.
 - Sound never leaves the phone. Without speech recognition only long silences are cut, and the app says so.
-- iOS 26 has a better recogniser, which downloads its files from Apple once. If that fails, the older one is used. If neither works, the video waits and can be tried again.
+- iOS 26 has two better recognisers, one for newer phones and one for older ones. They download their files from Apple once, and the app says when that's happening. If that fails, the recogniser from before iOS 26 is used. If nothing works, the video waits and can be tried again.
 - A missing recording can only be replaced with the same recording.
 
 ## Working through videos

@@ -33,15 +33,19 @@ extension EditState {
             let owner = material.segments.first { $0.words.contains { $0.id == word.id } }
             return owner.map { ReviewItem(kind: .clippedWord($0.id, word.id)) }
         }
-        items += BriefChecker.results(for: self, material: material).filter(\.needsAttention)
-            .map { ReviewItem(kind: .requirement($0.requirement.id)) }
+        let problems = BriefChecker.results(for: self, material: material).filter(\.needsAttention)
+        items += problems.map { ReviewItem(kind: .requirement($0.requirement.id)) }
+        // A line the brief is already asking for isn't a second thing to check.
+        let askedFor = problems.compactMap { problem -> SegmentID? in
+            if case .missing(let recovery) = problem.status { recovery?.segmentID } else { nil }
+        }
         for segment in material.segments {
             let edit = edits[segment.id]
             guard edit?.author != .creator, edit?.isProtected != true else { continue }
             if segment.kind == .action, timeline.clip(for: segment.id) != nil {
                 items.append(ReviewItem(kind: .quietMoment(segment.id)))
             }
-            if let owner = segment.attachedTo, !segment.words.isEmpty, !chosenTakes.values.contains(owner) {
+            if let owner = segment.attachedTo, !segment.words.isEmpty, !chosenTakes.values.contains(owner), !askedFor.contains(segment.id) {
                 items.append(ReviewItem(kind: .droppedLine(segment.id)))
             }
         }

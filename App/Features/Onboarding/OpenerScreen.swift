@@ -140,7 +140,11 @@ struct RevealScreen: View {
                 explanation
                 SpliceBar(pieces: pieces, playhead: playhead).frame(height: 38).padding(.top, 14).padding(.bottom, 8)
                 clock.padding(.bottom, 17)
-                Button(isCut ? "Set up my edit" : "See the cut") { isCut ? app.intro.next() : cut(isTapped: true) }
+                Button(isCut ? "Set up my edit" : "See the cut") {
+                    // Someone who meant “See the cut” may tap just after it cut by itself. That mustn't skip the result.
+                    guard !isCutting else { return }
+                    isCut ? app.intro.next() : cut(isTapped: true)
+                }
                     .buttonStyle(PrimaryButtonStyle(height: 57)).accessibilityIdentifier("reveal-next")
                 Button("Compare full takes") { pause(); isComparing = true }.buttonStyle(LinkButtonStyle(colour: .white)).padding(.top, 4)
             }
