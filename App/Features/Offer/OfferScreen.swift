@@ -66,7 +66,7 @@ struct OfferScreen: View {
                 CircleButton(symbol: "xmark", label: "Not now", look: .soft, action: leave)
                 Spacer()
                 Button("Restore") { work { await app.plans.restore() ? nil : "No plan was found for this Apple Account." } }
-                    .buttonStyle(LinkButtonStyle(colour: Palette.dim)).disabled(isWorking).accessibilityIdentifier("restore-purchases")
+                    .buttonStyle(LinkStyle(colour: Palette.dim)).disabled(isWorking).accessibilityIdentifier("restore-purchases")
             }
         }
         .frame(minHeight: 46)
@@ -136,12 +136,12 @@ struct OfferScreen: View {
                 case .ready:
                     Text(price).trimType(.body).foregroundStyle(Palette.text).multilineTextAlignment(.center).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("offer-terms")
-                    Button { isExplaining = true } label: { Text(limits).underline() }.buttonStyle(LinkButtonStyle(colour: Palette.dim))
+                    Button { isExplaining = true } label: { Text(limits).underline() }.buttonStyle(LinkStyle(colour: Palette.dim))
                     main(app.plans.trialDays.map { "Start \($0)-day free trial" } ?? "Subscribe for \(rate)", action: buy)
                 }
             }
             HStack(spacing: 20) {
-                Button("Not now", action: leave).buttonStyle(LinkButtonStyle(colour: Palette.dim)).accessibilityIdentifier("not-now")
+                Button("Not now", action: leave).buttonStyle(LinkStyle(colour: Palette.dim)).accessibilityIdentifier("not-now")
                 PlanLinks()
             }
         }
@@ -274,7 +274,7 @@ struct PlanLinks: View {
                 #endif
             }
         }
-        .buttonStyle(LinkButtonStyle(colour: Palette.dim)).trimType(.small).foregroundStyle(Palette.dim)
+        .buttonStyle(LinkStyle(colour: Palette.dim)).trimType(.small).foregroundStyle(Palette.dim)
     }
 
     /// Set in the build settings. An empty one shows nothing in the version people get.

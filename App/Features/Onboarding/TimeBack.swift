@@ -237,7 +237,7 @@ struct SavingsScreen: View {
             VStack(spacing: 2) {
                 Button(estimate.hasSaving ? "See my year" : "Continue") { app.intro.next() }.buttonStyle(PrimaryButtonStyle(height: 60)).accessibilityIdentifier("next")
                 Button { isAdjusting = true } label: { Label("Adjust my estimate", systemImage: "pencil").labelStyle(TrailingIcon()) }
-                    .buttonStyle(LinkButtonStyle(colour: Palette.dim)).accessibilityIdentifier("adjust")
+                    .buttonStyle(LinkStyle(colour: Palette.dim)).accessibilityIdentifier("adjust")
             }
         }
         .onAppear(perform: start)
@@ -417,7 +417,7 @@ struct YearScreen: View {
             VStack(spacing: 2) {
                 Button(reel.isAvailable && !app.intro.hasTriedSample ? "Try a sample edit" : "Continue") { app.intro.next() }
                     .buttonStyle(PrimaryButtonStyle(height: 60)).accessibilityIdentifier("next")
-                Button("How we worked it out") { isExplaining = true }.buttonStyle(LinkButtonStyle(colour: Palette.dim))
+                Button("How we worked it out") { isExplaining = true }.buttonStyle(LinkStyle(colour: Palette.dim))
             }
         }
         .sheet(isPresented: $isExplaining) { MathSheet(estimate: estimate) }

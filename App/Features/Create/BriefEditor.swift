@@ -200,7 +200,7 @@ private struct RequirementSheet: View {
             Text(note).trimType(.small).foregroundStyle(Palette.dim).padding(.vertical, 12)
             Button("Save check") { done(result); dismiss() }.buttonStyle(.primary).disabled(result == nil)
             if !requirement.title.isEmpty {
-                Button("Remove check") { done(nil); dismiss() }.buttonStyle(LinkButtonStyle(colour: Palette.critical)).frame(maxWidth: .infinity)
+                Button("Remove check") { done(nil); dismiss() }.buttonStyle(LinkStyle(colour: Palette.critical)).frame(maxWidth: .infinity)
             }
         }
         .onAppear { (kind, words, seconds) = (requirement.rule.kind, requirement.rule.words, requirement.rule.seconds ?? 30) }

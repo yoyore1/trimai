@@ -28,7 +28,7 @@ struct ScriptScreen: View {
             HStack {
                 Text(lines.isEmpty ? "Nothing here yet" : "\(TimeText.count(lines.count, "line")) · about \(TimeText.clock(seconds)) to say").trimType(.small).foregroundStyle(Palette.dim)
                 Spacer()
-                if !text.isEmpty { Button("Clear") { text = "" }.buttonStyle(.link) }
+                if !text.isEmpty { Button("Clear") { text = "" }.buttonStyle(.textLink) }
             }
             .padding(.top, 6)
         } footer: {

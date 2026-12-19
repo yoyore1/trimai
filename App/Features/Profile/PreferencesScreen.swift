@@ -101,7 +101,7 @@ struct StorageScreen: View {
                 HStack {
                     amount("Temporary files", "Safe to clear. No video is lost", sizes?.temporary)
                     if (sizes?.temporary ?? 0) > 0 {
-                        Button("Clear", action: clearTemporary).buttonStyle(.link).disabled(app.importing != nil || app.queue.jobs.contains(where: \.isRunning))
+                        Button("Clear", action: clearTemporary).buttonStyle(.textLink).disabled(app.importing != nil || app.queue.jobs.contains(where: \.isRunning))
                     }
                 }
             }
@@ -148,7 +148,7 @@ struct StorageScreen: View {
                     .trimType(.small).foregroundStyle(Palette.dim)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if recording.info != nil { Button("Use") { use(recording) }.buttonStyle(.link).disabled(isWorking) }
+            if recording.info != nil { Button("Use") { use(recording) }.buttonStyle(.textLink).disabled(isWorking) }
             Button("Erase recording", systemImage: "trash") { erasing = recording }
                 .labelStyle(.iconOnly).foregroundStyle(Palette.critical).frame(minWidth: 44, minHeight: 44)
         }

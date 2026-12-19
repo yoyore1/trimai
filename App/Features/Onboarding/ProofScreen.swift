@@ -36,7 +36,7 @@ struct ProofScreen: View {
                 VStack(spacing: 2) {
                     Button(app.plans.canStartTrial ? "See my free trial" : "See the plan") { app.intro.finishedSample() }
                         .buttonStyle(PrimaryButtonStyle(height: 57)).accessibilityIdentifier("next")
-                    Button("Open it in the full editor") { openEditor(project) }.buttonStyle(LinkButtonStyle(colour: Palette.dim))
+                    Button("Open it in the full editor") { openEditor(project) }.buttonStyle(LinkStyle(colour: Palette.dim))
                 }
             }
             .onAppear {

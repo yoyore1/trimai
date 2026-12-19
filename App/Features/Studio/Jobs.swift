@@ -23,7 +23,7 @@ struct JobRow: View {
         RowLabel(token: job.failure == nil ? Token("waveform", tint: .peach) : Token("exclamationmark.triangle.fill", tint: .butter),
                  title: job.title, detail: job.failure?.words ?? job.statusText) {
             if job.isRunning { ProgressView().controlSize(.small).accessibilityLabel("Working") }
-            if job.failure?.canRetry == true { Button("Retry") { app.retry(job.id) }.buttonStyle(.link) }
+            if job.failure?.canRetry == true { Button("Retry") { app.retry(job.id) }.buttonStyle(.textLink) }
             Button("Cancel \(job.title)", systemImage: "xmark") { app.cancel(job.id) }
                 .labelStyle(.iconOnly).foregroundStyle(Palette.dim).frame(minWidth: 44, minHeight: 44)
         }
@@ -93,7 +93,7 @@ struct ProcessingSheet: View {
         .padding(.bottom, 12)
         if let failure = job.failure {
             if failure.canRetry { Button("Try again") { app.retry(job.id) }.buttonStyle(.primary).padding(.bottom, 10) }
-            Button("Remove this video") { app.cancel(job.id); app.sheet = nil }.buttonStyle(.link).frame(maxWidth: .infinity)
+            Button("Remove this video") { app.cancel(job.id); app.sheet = nil }.buttonStyle(.textLink).frame(maxWidth: .infinity)
         } else {
             ListBox {
                 if job.stage == .downloading { step("Downloading speech files, just this once", .downloading, job.stage) }
@@ -101,7 +101,7 @@ struct ProcessingSheet: View {
                 step("Watching the quiet parts", .watching, job.stage)
                 step("Making the first cut", .cutting, job.stage)
             }
-            Button("Cancel this video") { app.cancel(job.id); app.sheet = nil }.buttonStyle(.link).frame(maxWidth: .infinity).padding(.top, 6)
+            Button("Cancel this video") { app.cancel(job.id); app.sheet = nil }.buttonStyle(.textLink).frame(maxWidth: .infinity).padding(.top, 6)
         }
     }
 

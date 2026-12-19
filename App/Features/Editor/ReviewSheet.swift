@@ -86,7 +86,7 @@ struct ReviewSheet: View {
                         Text("From your brief").trimType(.small).foregroundStyle(Palette.dim)
                     }
                     Spacer(minLength: 0)
-                    Button("Open") { editor.sheet = .brief }.buttonStyle(.link)
+                    Button("Open") { editor.sheet = .brief }.buttonStyle(.textLink)
                 }
                 .padding(14).background(Palette.card, in: .rect(cornerRadius: 20, style: .continuous))
             }

@@ -43,7 +43,7 @@ struct SoftButtonStyle: ButtonStyle {
     }
 }
 
-struct LinkButtonStyle: ButtonStyle {
+struct LinkStyle: ButtonStyle {
     var colour = Palette.action
 
     func makeBody(configuration: Configuration) -> some View {
@@ -63,7 +63,8 @@ struct PlainPressStyle: ButtonStyle {
 
 extension ButtonStyle where Self == PrimaryButtonStyle { static var primary: PrimaryButtonStyle { .init() } }
 extension ButtonStyle where Self == SoftButtonStyle { static var soft: SoftButtonStyle { .init() } }
-extension ButtonStyle where Self == LinkButtonStyle { static var link: LinkButtonStyle { .init() } }
+// Not "link": SwiftUI has its own LinkButtonStyle and .link, and an older Xcode can't tell them from ours.
+extension ButtonStyle where Self == LinkStyle { static var textLink: LinkStyle { .init() } }
 extension ButtonStyle where Self == PlainPressStyle { static var press: PlainPressStyle { .init() } }
 
 struct CircleButton: View {

@@ -205,7 +205,7 @@ struct WorkloadQuestion: View {
         } footer: {
             VStack(spacing: 3) {
                 Button(action: accept) { Label("See my time breakdown", systemImage: "waveform") }.buttonStyle(.primary).accessibilityIdentifier("see-breakdown")
-                Button("Skip the estimate") { app.intro.skip() }.buttonStyle(LinkButtonStyle(colour: Palette.text))
+                Button("Skip the estimate") { app.intro.skip() }.buttonStyle(LinkStyle(colour: Palette.text))
             }
         }
         .onAppear {

@@ -60,7 +60,7 @@ struct StudioScreen: View {
         let recents = app.projects.filter { $0.id != id }.prefix(3)
         if !recents.isEmpty {
             SectionTitle(title: "Recent projects") {
-                Button("See all") { app.path.append(.projects) }.buttonStyle(.link)
+                Button("See all") { app.path.append(.projects) }.buttonStyle(.textLink)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3), spacing: 12) {
                 ForEach(Array(recents), id: \.id) { ProjectCover(project: $0) }

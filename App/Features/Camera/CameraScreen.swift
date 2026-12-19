@@ -300,7 +300,7 @@ private struct CameraBlocked: View {
             VStack(spacing: 10) {
                 Button("Choose a video", action: choose).buttonStyle(.primary)
                 if isDenied {
-                    Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(LinkButtonStyle(colour: .white))
+                    Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(LinkStyle(colour: .white))
                 }
             }
             .padding(.top, 8)

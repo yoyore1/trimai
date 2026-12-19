@@ -30,7 +30,7 @@ struct CutsSheet: View {
             }
             if !pauses.isEmpty {
                 Button(showsPauses ? "Hide short pauses" : "Show \(TimeText.count(pauses.count, "short pause"))") { showsPauses.toggle() }
-                    .buttonStyle(.link).frame(maxWidth: .infinity)
+                    .buttonStyle(.textLink).frame(maxWidth: .infinity)
             }
             Button("Done") { dismiss() }.buttonStyle(.primary).padding(.top, 14)
         }
@@ -108,7 +108,7 @@ struct MomentSheet: View {
             .buttonStyle(.soft).disabled(moment.isProtected).padding(.vertical, 12)
             if editor.state.edits[id]?.trim != nil || editor.state.edits[id]?.holes.isEmpty == false {
                 Button("Bring back the whole moment") { act([.restoreRange(id)], "Restored a moment", .choice); reset(segment) }
-                    .buttonStyle(.link).frame(maxWidth: .infinity)
+                    .buttonStyle(.textLink).frame(maxWidth: .infinity)
             }
         }
         if moment.isInCut { controls(moment).padding(.bottom, 12) }

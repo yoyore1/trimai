@@ -87,7 +87,7 @@ struct OpenerScreen: View {
             }
             .buttonStyle(PrimaryButtonStyle(height: 57)).accessibilityIdentifier("watch-pip")
             if app.plans.plan.isUsable(at: Date()) {
-                Button("Go to my studio") { app.intro.finish() }.buttonStyle(LinkButtonStyle(colour: .white)).frame(maxWidth: .infinity)
+                Button("Go to my studio") { app.intro.finish() }.buttonStyle(LinkStyle(colour: .white)).frame(maxWidth: .infinity)
             }
             HStack(spacing: 4) {
                 Button { isPicking = true } label: { Label("Import a clip", systemImage: "photo.on.rectangle.angled") }
@@ -101,7 +101,7 @@ struct OpenerScreen: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(LinkButtonStyle(colour: .white)).padding(.top, 10).disabled(app.importing != nil)
+            .buttonStyle(LinkStyle(colour: .white)).padding(.top, 10).disabled(app.importing != nil)
             if app.importing != nil { ProgressView().tint(.white).frame(maxWidth: .infinity).accessibilityLabel("Bringing in your video") }
         }
     }
@@ -147,7 +147,7 @@ struct RevealScreen: View {
                     isCut ? app.intro.next() : cut(isTapped: true)
                 }
                     .buttonStyle(PrimaryButtonStyle(height: 57)).accessibilityIdentifier("reveal-next")
-                Button("Compare full takes") { pause(); isComparing = true }.buttonStyle(LinkButtonStyle(colour: .white)).padding(.top, 4)
+                Button("Compare full takes") { pause(); isComparing = true }.buttonStyle(LinkStyle(colour: .white)).padding(.top, 4)
             }
             .padding(.horizontal, 21).padding(.bottom, 4)
         }

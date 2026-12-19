@@ -40,7 +40,7 @@ struct ProjectsScreen: View {
                     .padding(.top, 14)
             }
             if !app.deleted.isEmpty {
-                Button("Recently deleted (\(app.deleted.count))") { app.path.append(.deleted) }.buttonStyle(.link).padding(.top, 10)
+                Button("Recently deleted (\(app.deleted.count))") { app.path.append(.deleted) }.buttonStyle(.textLink).padding(.top, 10)
             }
         }
     }
@@ -98,7 +98,7 @@ struct DeletedScreen: View {
                 ListBox {
                     ForEach(app.deleted, id: \.id) { project in
                         RowLabel(token: nil, title: project.title, detail: TimeText.clock(project.timeline.duration)) {
-                            Button("Restore") { app.restore(project.id) }.buttonStyle(.link)
+                            Button("Restore") { app.restore(project.id) }.buttonStyle(.textLink)
                             Button("Erase “\(project.title)”", systemImage: "trash") { erasing = project }
                                 .labelStyle(.iconOnly).foregroundStyle(Palette.critical).frame(minWidth: 44, minHeight: 44)
                         }
