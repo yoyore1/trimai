@@ -19,8 +19,8 @@ struct CaptionsSheet: View {
             }
             if captions.isOn {
                 label("Style")
-                Segments(options: [(.classic, "Classic"), (.box, "Box"), (.highlight, "Highlight")],
-                         selection: Binding { captions.style } set: { editor.apply([.setCaptionStyle($0)], "Changed the caption style", feedback: nil) })
+                ChoiceGrid(options: [(.classic, "Classic"), (.box, "Box"), (.highlight, "Highlight"), (.bold, "Bold"), (.marker, "Marker"), (.word, "One word")],
+                           selection: Binding { captions.style } set: { editor.apply([.setCaptionStyle($0)], "Changed the caption style", feedback: nil) }) { CaptionSample(style: $0) }
                 label("Position")
                 Segments(options: [(.top, "Top"), (.middle, "Middle"), (.bottom, "Bottom")],
                          selection: Binding { captions.placement } set: { editor.apply([.setCaptionPlacement($0)], "Moved the captions", feedback: nil) })
@@ -63,6 +63,27 @@ struct CaptionsSheet: View {
                 }
             }
         }
+    }
+}
+
+/// What a caption style looks like, small enough for a button.
+private struct CaptionSample: View {
+    let style: CaptionStyle
+
+    var body: some View {
+        Group {
+            switch style {
+            case .classic: Text("So good").shadow(color: .black, radius: 2)
+            case .box: Text("So good").padding(.horizontal, 7).padding(.vertical, 2).background(.black.opacity(0.7), in: .rect(cornerRadius: 6))
+            case .highlight: Text("So \(Text("good").foregroundStyle(Palette.apricot))").shadow(color: .black, radius: 2)
+            case .bold: Text("SO \(Text("GOOD").foregroundStyle(Color(hex: 0xFFDC3C)))").trimType(.bodyBold, size: 17)
+            case .marker: HStack(spacing: 4) { Text("So"); Text("good").foregroundStyle(Palette.ink).padding(.horizontal, 4).background(Palette.apricot, in: .rect(cornerRadius: 4)) }
+            case .word: Text("good").trimType(.bodyBold, size: 21)
+            }
+        }
+        .trimType(.bodyBold, size: 14).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity).frame(height: 46).background(Color(hex: 0x4A4650), in: .rect(cornerRadius: 12, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 

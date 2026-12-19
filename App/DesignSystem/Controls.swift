@@ -299,6 +299,65 @@ struct Segments<Value: Hashable>: View {
     }
 }
 
+/// More choices than fit side by side, each with a small picture of what it does.
+struct ChoiceGrid<Value: Hashable, Sample: View>: View {
+    let options: [(Value, String)]
+    @Binding var selection: Value
+    var smallest: CGFloat = 96
+    @ViewBuilder let sample: (Value) -> Sample
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: smallest), spacing: 8)], spacing: 8) {
+            ForEach(options, id: \.0) { value, title in
+                let isOn = selection == value
+                Button {
+                    guard !isOn else { return }
+                    Feedback.send(.choice)
+                    selection = value
+                } label: {
+                    VStack(spacing: 5) {
+                        sample(value)
+                        Text(title).trimType(.smallBold).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .padding(6).frame(maxWidth: .infinity, minHeight: 44)
+                    .background(isOn ? Palette.raised : Palette.soft, in: .rect(cornerRadius: 16, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.apricot, lineWidth: isOn ? 2.5 : 0) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.press).accessibilityLabel(title).accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+    }
+}
+
+extension ChoiceGrid where Sample == EmptyView {
+    init(options: [(Value, String)], selection: Binding<Value>, smallest: CGFloat = 70) {
+        self.init(options: options, selection: selection, smallest: smallest) { _ in EmptyView() }
+    }
+}
+
+/// A slider with its name and what it's set to.
+struct SliderRow: View {
+    let title: String
+    let says: String
+    @Binding var value: Double
+    let limits: ClosedRange<Double>
+    let step: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(title).trimType(.bodyBold).foregroundStyle(Palette.text)
+                Spacer(minLength: 8)
+                Text(says).trimType(.bodyBold).monospacedDigit().foregroundStyle(Palette.dim)
+            }
+            .accessibilityHidden(true)
+            TrackSlider(title, value: $value, in: limits, step: step)
+        }
+        .padding(.top, 14)
+    }
+}
+
 struct Chip: View {
     let text: String
     var symbol: String?

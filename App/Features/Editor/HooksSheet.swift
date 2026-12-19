@@ -33,7 +33,7 @@ struct HooksSheet: View {
         let isChosen = choice == take
         return VStack(alignment: .leading, spacing: 9) {
             if isChosen, let next = state(with: take, in: group) {
-                MiniPlayer(plan: RenderPlan(state: next, material: editor.material, originals: editor.app.original),
+                MiniPlayer(plan: editor.plan(for: next),
                            loop: 0...audition(take, in: next.timeline(in: editor.material)), height: 232)
                     .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.apricot, lineWidth: 3).aspectRatio(9 / 16, contentMode: .fit).allowsHitTesting(false) }
             } else {

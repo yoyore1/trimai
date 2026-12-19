@@ -104,4 +104,140 @@ final class ScreenTests: XCTestCase {
         phone.expect("clock", says: "0:24")
         phone.snap("comparing with the original")
     }
+
+    /// Every way to change the video by hand, one after another, then all of it undone.
+    @MainActor func testEditingByHand() {
+        let phone = Phone(self, Phone.coffee)
+        phone.tap("up-next")
+        phone.expect("clock", says: "0:13")
+        phone.expect(button: "Redo")
+        XCTAssertFalse(phone.app.buttons["Redo"].isEnabled)
+
+        // A part on the strip.
+        phone.tap("filmstrip")
+        phone.find("part-Split")
+        phone.settle(1)
+        phone.snap("a part picked up")
+        let strip = phone["filmstrip"]
+        phone.tap("part-Split")
+        phone.settle(1)
+        phone.snap("split in two")
+        phone.tap("part-Delete")
+        phone.settle(1)
+        phone.snap("half deleted")
+        XCTAssertFalse((phone["clock"].label).contains("/ 0:13"), "Deleting a part didn’t shorten the video")
+        phone.tap(button: "Undo")
+        phone.expect("clock", says: "/ 0:13")
+        XCTAssertTrue(phone.app.buttons["Redo"].isEnabled)
+        strip.tap()
+        phone.tap("part-Zoom")
+        phone.settle()
+        phone.snap("zoom choices")
+        phone.tap(button: "150%")
+        phone.tap("part-Trim")
+        phone.settle(1)
+        phone.snap("trimming a part")
+        phone.tap(button: "Close")
+        phone.tap("part-Done")
+
+        // By the words.
+        phone.tap("tool-Words")
+        phone.settle()
+        phone.snap("words")
+        let sentence = phone.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'sentence-' AND value == 'In the cut'")).element(boundBy: 1)
+        XCTAssertTrue(sentence.waitForExistence(timeout: 12))
+        sentence.tap()
+        phone.settle()
+        phone.snap("a sentence cut")
+        phone.tap(button: "Close")
+
+        // The stand-in sample is silent, so there is nothing to clean up.
+        phone.tap("tool-Sound")
+        phone.settle(1)
+        phone.snap("sound")
+        phone.tap(button: "Close")
+
+        phone.tap("tool-Text")
+        let words = phone.find("text-words")
+        words.typeText("50% off today\n")
+        phone.settle(2)
+        phone.snap("adding text")
+        phone.tap("save-text")
+        phone.find("add-text")
+        phone.settle()
+        phone.snap("texts")
+        phone.tap(button: "Close")
+
+        phone.tap("tool-Speed")
+        phone.tap(button: "1.5×")
+        phone.settle()
+        phone.snap("speed")
+        phone.tap(button: "Close")
+
+        phone.tap("tool-Captions")
+        phone.flip("Show captions")
+        phone.tap(button: "Marker")
+        phone.settle()
+        phone.snap("caption styles")
+        phone.tap(button: "Close")
+        phone.settle(1.5)
+        phone.snap("text, captions and speed together")
+
+        phone.tap("tool-Clips")
+        phone.find("add-clip")
+        phone.settle()
+        phone.snap("clips")
+        phone.tap(button: "Close")
+        while phone.app.buttons["Undo"].isEnabled { phone.tap(button: "Undo") }
+        phone.expect("clock", says: "/ 0:13")
+    }
+
+    /// The online Pip, with a made-up answer so it needs no internet.
+    @MainActor func testSmarterPip() {
+        let phone = Phone(self, Phone.coffee + ["-TrimPretendPip", "YES"])
+        phone.tap("up-next")
+        phone.tap("tool-Ask Pip")
+        phone.find("pip-Punchier")
+        phone.settle()
+        phone.snap("quick buttons")
+        phone.tap("pip-Punchier")
+        phone.find("pip-apply", within: 20)
+        phone.settle(1.5)
+        phone.snap("lines to cut")
+        let line = phone.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pip-line-'")).firstMatch
+        for _ in 0..<3 where !line.isHittable { phone.app.swipeUp(velocity: .slow) }
+        line.tap()
+        XCTAssertEqual(line.value as? String, "Stays")
+        phone.settle()
+        phone.snap("one line kept")
+        phone.tap("pip-apply")
+        phone.find("clock")
+        phone.settle()
+        XCTAssertTrue(phone.app.buttons["Undo"].isEnabled)
+        phone.snap("pip’s edit applied")
+    }
+
+    /// Picks a real photo from the phone's own library and shows it over the voice.
+    @MainActor func testAddingAPhoto() {
+        let phone = Phone(self, Phone.coffee)
+        phone.tap("up-next")
+        phone.find("clock")
+        phone.tap("tool-Clips")
+        phone.tap("add-clip")
+        let photo = phone.app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")).element(boundBy: 2)
+        XCTAssertTrue(photo.waitForExistence(timeout: 30), "The photo library didn’t open")
+        phone.settle(2)
+        photo.tap()
+        phone.find("save-clip", within: 30)
+        phone.settle(2)
+        phone.snap("a photo over the voice")
+        phone.tap("save-clip")
+        phone.settle(1)
+        phone.snap("photo in the list")
+        phone.tap(button: "Close")
+        phone.settle(1)
+        phone.snap("photo in the cut")
+        phone.expect("clock", says: "/ 0:13")
+        phone.tap(button: "Undo")
+    }
 }

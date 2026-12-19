@@ -14,6 +14,8 @@ final class CutPlayer {
     private(set) var duration = 0.0
     private(set) var isPlaying = false
     private(set) var isReady = false
+    /// A new cut is on its way. The old one stays on screen until then.
+    private(set) var isLoading = false
     /// Why there's nothing to play, in words for the creator.
     private(set) var problem: String?
     private(set) var loop: ClosedRange<Double>?
@@ -54,18 +56,19 @@ final class CutPlayer {
         player.pause()
         duration = plan.duration.seconds
         time = min(max(position, 0), duration)
+        isLoading = true
         loading = Task {
             do {
                 let cut = try await CutRenderer.render(plan)
                 guard !Task.isCancelled else { return }
                 player.replaceCurrentItem(with: cut.playerItem())
-                (problem, isReady, isSeeking, target) = (nil, true, false, nil)
+                (problem, isReady, isLoading, isSeeking, target) = (nil, true, false, false, nil)
                 seek(to: time)
                 (self.loop, stopsAt) = (loop, stop)
                 if wasPlaying { self.play() }
             } catch {
                 guard !Task.isCancelled else { return }
-                (problem, isReady) = ("The original video can’t be opened.", false)
+                (problem, isReady, isLoading) = ("The original video can’t be opened.", false, false)
                 player.replaceCurrentItem(with: nil)
             }
         }

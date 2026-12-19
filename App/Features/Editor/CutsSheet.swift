@@ -116,8 +116,8 @@ struct MomentSheet: View {
     }
 
     private func controls(_ moment: MomentReport) -> some View {
-        let order = movable
-        let index = order.firstIndex(of: id)
+        let index = editor.place(of: id)
+        let count = editor.movable.count
         return ListBox {
             ToggleRow("Protect", detail: "Nothing automatic can cut it", token: Token("lock.fill", tint: .mint), isOn: Binding {
                 editor.state.isProtected(id)
@@ -135,15 +135,25 @@ struct MomentSheet: View {
                 .tint(Palette.action)
             }
             .rowLine()
-            if let index, order.count > 1 {
+            HStack {
+                RowLabel(token: Token("gauge.with.needle", tint: .lilac), title: "Speed") { EmptyView() }
+                Picker("Speed", selection: Binding { editor.state.edits[id]?.speed ?? editor.state.speed ?? 100 } set: {
+                    editor.apply([.speed(id, $0)], "Changed the speed of a moment")
+                }) {
+                    ForEach(Speed.choices, id: \.self) { Text(SpeedText.times($0)).tag($0) }
+                }
+                .tint(Palette.action)
+            }
+            .rowLine()
+            if let index, count > 1 {
                 if index > 0 {
                     ActionRow("Move earlier", token: Token("arrow.up", tint: .neutral), symbol: "arrow.up") {
-                        act([.move(id, after: index > 1 ? order[index - 2] : nil)], "Moved a moment", .choice)
+                        editor.move(id, isEarlier: true)
                     }
                 }
-                if index < order.count - 1 {
+                if index < count - 1 {
                     ActionRow("Move later", token: Token("arrow.down", tint: .neutral), symbol: "arrow.down") {
-                        act([.move(id, after: order[index + 1])], "Moved a moment", .choice)
+                        editor.move(id, isEarlier: false)
                     }
                 }
             }
@@ -161,15 +171,6 @@ struct MomentSheet: View {
         } else {
             Button("Restore") { if act([.restoreRange(id)], "Restored a moment", .choice) { dismiss() } }.buttonStyle(.primary)
                 .accessibilityIdentifier("restore")
-        }
-    }
-
-    /// The moments in the cut, in order, without the pauses between them. The rest of a take's line moves with its first part.
-    private var movable: [SegmentID] {
-        var seen = Set<SegmentID>()
-        return editor.timeline.segmentIDs.filter { id in
-            let isRest = editor.material.take(including: id).map { $0 != id } ?? false
-            return !isRest && editor.material.segment(id)?.kind != .silence && seen.insert(id).inserted
         }
     }
 

@@ -231,7 +231,8 @@ final class AppModel {
     }
 
     func original(_ asset: SourceAsset) -> URL { storage.original(asset) }
-    func plan(for project: ProjectDocument) -> RenderPlan { RenderPlan(project: project, originals: original) }
+    func inserted(_ file: Insert.File) -> URL { storage.originals.appending(path: file.name) }
+    func plan(for project: ProjectDocument) -> RenderPlan { RenderPlan(project: project, originals: original, inserts: inserted) }
 
     func missingFootage(in project: ProjectDocument) -> [SourceAsset] {
         project.material.assets.filter { !FileManager.default.fileExists(atPath: original($0).path) }
@@ -248,6 +249,7 @@ final class AppModel {
     private func tidyOriginals() {
         guard unreadable.isEmpty else { return }
         var needed = Set((projects + deleted).flatMap(\.material.assets).map(\.fileName))
+        for project in projects + deleted { needed.formUnion(project.insertedFiles) }
         needed.formUnion(queue.jobs.flatMap(\.clips).map(\.asset.fileName))
         needed.formUnion(draft.clips.map(\.job.asset.fileName))
         let files = (try? FileManager.default.contentsOfDirectory(at: storage.originals, includingPropertiesForKeys: nil)) ?? []
@@ -471,6 +473,16 @@ final class AppModel {
     func becameActive() {
         runNext()
         Task { await plans.refresh() }
+    }
+
+    /// Understands requests the phone's own Pip doesn't. Nil when there's none to ask.
+    var thinker: (any PipThinking)? {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "TrimPretendPip") { return PretendPip() }
+        return OnlinePicker.ready
+        #else
+        return nil
+        #endif
     }
 
     // MARK: Pickups

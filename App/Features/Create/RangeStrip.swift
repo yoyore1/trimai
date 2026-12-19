@@ -34,7 +34,7 @@ struct RangeStrip: View {
             grip(isStart: true)
             grip(isStart: false)
         }
-        .frame(height: Self.height)
+        .frame(height: Self.height).frame(maxWidth: .infinity, alignment: .leading)
         .clipShape(.rect(cornerRadius: 9, style: .continuous))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: "\(url.lastPathComponent)\(times.count)\(bounds.start.seconds)") {

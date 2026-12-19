@@ -42,6 +42,12 @@ private struct EditorContent: View {
         .sheet(item: $editor.sheet, onDismiss: editor.sheetDidClose) { sheet in
             switch sheet {
             case .pip: PipSheet(editor: editor)
+            case .words: WordsSheet(editor: editor)
+            case .sound: SoundSheet(editor: editor)
+            case .text: TextSheet(editor: editor)
+            case .clips: ClipsSheet(editor: editor)
+            case .speed: SpeedSheet(editor: editor)
+            case .moment(let id): MomentSheet(editor: editor, id: id)
             case .hooks: HooksSheet(editor: editor)
             case .cuts: CutsSheet(editor: editor)
             case .captions: CaptionsSheet(editor: editor)
@@ -81,9 +87,8 @@ private struct EditorContent: View {
             .buttonStyle(.plain).accessibilityHint("Renames the project").accessibilityIdentifier("project-title")
             CircleButton(symbol: "arrow.uturn.backward", label: "Undo", look: .plain) { editor.undo() }
                 .disabled(!editor.project.version.canUndo).opacity(editor.project.version.canUndo ? 1 : 0.35)
-            if editor.project.version.canRedo {
-                CircleButton(symbol: "arrow.uturn.forward", label: "Redo", look: .plain) { editor.redo() }
-            }
+            CircleButton(symbol: "arrow.uturn.forward", label: "Redo", look: .plain) { editor.redo() }
+                .disabled(!editor.project.version.canRedo).opacity(editor.project.version.canRedo ? 1 : 0.35)
             Button { editor.app.path.append(.export(editor.project.id)) } label: {
                 Text("Export").trimType(.bodyBold).foregroundStyle(Palette.onApricot).padding(.horizontal, 16).frame(minHeight: 40)
                     .background(Palette.apricot, in: .rect(cornerRadius: 14, style: .continuous)).frame(minHeight: 44)
@@ -182,30 +187,106 @@ private struct EditorContent: View {
         }
     }
 
-    private var tools: some View {
+    @ViewBuilder private var tools: some View {
+        if let part = editor.part { PartTools(editor: editor, part: part) } else { allTools }
+    }
+
+    private var allTools: some View {
         let hasIssue = editor.project.briefResults.contains(where: \.needsAttention)
-        return HStack(alignment: .top, spacing: 0) {
+        let state = editor.state
+        let (on, off) = (Palette.brightMint, Color.white)
+        return ToolRow(smallest: 66) {
             tool("Ask Pip", "sparkles", .pip, colour: Palette.apricot)
-            tool("Hooks", "square.3.layers.3d", .hooks)
+            tool("Words", "text.quote", .words)
             tool("Cuts", "scissors", .cuts)
-            tool("Captions", "captions.bubble", .captions, colour: editor.state.captions.isOn ? Palette.brightMint : .white)
+            tool("Captions", "captions.bubble", .captions, colour: state.captions.isOn ? on : off)
+            tool("Sound", "waveform", .sound, colour: state.sound?.isClean == true ? on : off)
+            tool("Text", "textformat", .text, colour: state.texts == nil ? off : on)
+            tool("Clips", "photo.on.rectangle", .clips, colour: state.inserts == nil ? off : on)
+            tool("Speed", "gauge.with.needle", .speed, colour: state.speed == nil ? off : on)
+            tool("Hooks", "square.3.layers.3d", .hooks)
             tool("Brief", "list.clipboard", .brief, colour: hasIssue ? Palette.apricot : .white, hasDot: hasIssue)
         }
     }
 
     private func tool(_ title: String, _ symbol: String, _ sheet: EditorModel.Sheet, colour: Color = .white, hasDot: Bool = false) -> some View {
-        Button { editor.sheet = sheet } label: {
-            VStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 25)
-                    .overlay(alignment: .topTrailing) {
-                        if hasDot { Circle().fill(Palette.apricot).frame(width: 8, height: 8).offset(x: 6, y: -2) }
-                    }
-                Text(title).trimType(.captionBold).lineLimit(1).minimumScaleFactor(0.75)
-            }
-            .foregroundStyle(colour).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+        Button { editor.sheet = sheet } label: { ToolLabel(title: title, symbol: symbol, colour: colour, hasDot: hasDot) }
+            .buttonStyle(.press).disabled(!editor.missing.isEmpty)
+            .accessibilityLabel(hasDot ? "\(title), needs a look" : title).accessibilityIdentifier("tool-\(title)")
+    }
+}
+
+/// Tools side by side. They share the width when they fit and slide when they don't.
+private struct ToolRow<Content: View>: View {
+    let smallest: CGFloat
+    @ViewBuilder let content: Content
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 0) { content.frame(minWidth: smallest, maxWidth: .infinity) }.frame(minWidth: width)
         }
-        .buttonStyle(.press).disabled(!editor.missing.isEmpty)
-        .accessibilityLabel(hasDot ? "\(title), needs a look" : title).accessibilityIdentifier("tool-\(title)")
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+private struct ToolLabel: View {
+    let title: String
+    let symbol: String
+    var colour = Color.white
+    var hasDot = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 25)
+                .overlay(alignment: .topTrailing) {
+                    if hasDot { Circle().fill(Palette.apricot).frame(width: 8, height: 8).offset(x: 6, y: -2) }
+                }
+            Text(title).trimType(.captionBold).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .foregroundStyle(colour).frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+    }
+}
+
+/// What can be done with the part that's lit up on the strip.
+private struct PartTools: View {
+    let editor: EditorModel
+    let part: CutPart
+
+    var body: some View {
+        let id = part.segmentID
+        let index = editor.place(of: id)
+        ToolRow(smallest: 51) {
+            button("Done", "checkmark", colour: Palette.brightMint) { editor.pick(nil) }
+            button("Trim", "crop") { editor.sheet = .moment(id) }
+            button("Split", "square.split.2x1") { editor.split() }
+            button("Delete", "trash") { editor.deletePart() }
+            Menu {
+                Picker("Zoom", selection: Binding { editor.state.edits[id]?.zoom?.percent ?? 100 } set: { percent in
+                    editor.apply([.zoom(id, percent == 100 ? nil : Zoom(percent: percent))], percent == 100 ? "Removed a zoom" : "Zoomed in")
+                }) {
+                    Text("No zoom").tag(100)
+                    ForEach([110, 125, 150, 200], id: \.self) { Text("\($0)%").tag($0) }
+                }
+            } label: { ToolLabel(title: "Zoom", symbol: "plus.magnifyingglass", colour: editor.state.edits[id]?.zoom == nil ? .white : Palette.brightMint) }
+                .accessibilityIdentifier("part-Zoom")
+            Menu {
+                Picker("Speed", selection: Binding { part.clip.speed ?? 100 } set: { editor.apply([.speed(id, $0)], "Changed the speed of a part") }) {
+                    ForEach(Speed.choices, id: \.self) { Text(SpeedText.times($0)).tag($0) }
+                }
+            } label: { ToolLabel(title: "Speed", symbol: "gauge.with.needle", colour: part.clip.speed == nil ? .white : Palette.brightMint) }
+                .accessibilityIdentifier("part-Speed")
+            Menu {
+                Button("Earlier", systemImage: "arrow.left") { editor.move(id, isEarlier: true) }.disabled((index ?? 0) == 0)
+                Button("Later", systemImage: "arrow.right") { editor.move(id, isEarlier: false) }.disabled(index.map { $0 >= editor.movable.count - 1 } ?? true)
+            } label: { ToolLabel(title: "Move", symbol: "arrow.left.arrow.right") }
+                .accessibilityIdentifier("part-Move")
+        }
+    }
+
+    private func button(_ title: String, _ symbol: String, colour: Color = .white, action: @escaping () -> Void) -> some View {
+        Button(action: action) { ToolLabel(title: title, symbol: symbol, colour: colour) }.buttonStyle(.press).accessibilityIdentifier("part-\(title)")
     }
 }
 

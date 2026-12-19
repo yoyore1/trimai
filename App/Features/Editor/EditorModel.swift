@@ -7,7 +7,7 @@ import TrimMedia
 @MainActor @Observable
 final class EditorModel {
     enum Sheet: Identifiable, Hashable {
-        case pip, hooks, cuts, captions, brief, review
+        case pip, words, cuts, captions, sound, text, clips, speed, hooks, brief, review, moment(SegmentID)
         var id: Self { self }
     }
 
@@ -16,6 +16,9 @@ final class EditorModel {
     private(set) var isComparing = false
     private(set) var missing: [SourceAsset] = []
     var sheet: Sheet?
+    /// The cut in pieces, the way the strip picks them up.
+    private(set) var parts: [CutPart] = []
+    private(set) var part: CutPart?
     let app: AppModel
     @ObservationIgnored private var afterSheet: (() -> Void)?
 
@@ -117,6 +120,81 @@ final class EditorModel {
         refresh(at: instant)
     }
 
+    // MARK: One part
+
+    func part(at seconds: Double) -> CutPart? { parts.last { $0.start.seconds <= seconds + 0.001 } }
+    func pick(_ part: CutPart?) { self.part = part }
+
+    /// The same piece of footage after an edit, even when its edges moved.
+    private func find(_ old: CutPart?) -> CutPart? {
+        guard let old else { return nil }
+        let pieces = parts.filter { $0.segmentID == old.segmentID }
+        return pieces.first { $0.clip.source == old.clip.source } ?? pieces.first { $0.clip.source.overlaps(old.clip.source) }
+    }
+
+    /// Where the selected part would be divided: at the playhead, or in its middle when the playhead is somewhere else.
+    var splitPoint: MediaTime? {
+        guard let part, let segment = material.segment(part.segmentID) else { return nil }
+        let now = MediaTime(rounding: player.time)
+        let wanted = now > part.start && now < part.clip.end ? timeline.sourceTime(at: now)?.time : nil
+        let middle = part.clip.source.start + MediaTime(rounding: part.clip.source.duration.seconds / 2)
+        return segment.splitPoint(near: wanted ?? middle).flatMap { part.clip.source.contains($0) && $0 > part.clip.source.start ? $0 : nil }
+    }
+
+    func split() {
+        guard let part, let point = splitPoint else { return app.say("There’s nowhere to split this part without cutting a word.") }
+        guard apply([.split(part.segmentID, at: point)], "Split a part", feedback: .cut) else { return }
+        if let start = timeline.timelineTime(forSource: point, in: part.clip.assetID) {
+            player.scrub(to: start.seconds)
+            pick(self.part(at: start.seconds))
+        }
+    }
+
+    func deletePart() {
+        guard let part else { return }
+        if apply(state.removing(part.clip, in: material), "Deleted a part", feedback: .cut) { pick(nil) }
+    }
+
+    /// Moves one edge, then plays the join so the creator hears what they did.
+    func reshape(_ part: CutPart, to range: MediaRange, isStart: Bool) {
+        guard range != part.clip.source, apply([.reshape(part.segmentID, from: part.clip.source, to: range)], "Trimmed a part", feedback: .cut) else { return }
+        guard let now = parts.first(where: { $0.segmentID == part.segmentID && $0.clip.source == range }) else { return }
+        pick(now)
+        let edge = (isStart ? now.start : now.clip.end).seconds
+        player.load(app.plan(for: project), at: max(0, edge - 1), play: true, stop: min(edge + 1, timeline.duration.seconds))
+    }
+
+    /// The moments that can change places, in order.
+    var movable: [SegmentID] { timeline.movable(in: material) }
+
+    func place(of id: SegmentID) -> Int? { movable.firstIndex(of: material.take(including: id) ?? id) }
+
+    func move(_ id: SegmentID, isEarlier: Bool) {
+        let order = movable
+        guard let index = place(of: id) else { return }
+        let target: SegmentID? = isEarlier ? (index > 1 ? order[index - 2] : nil) : order[index + 1]
+        apply([.move(order[index], after: target)], "Moved a moment")
+    }
+
+    // MARK: Things added on top
+
+    func plan(for state: EditState, material: SourceMaterial? = nil) -> RenderPlan {
+        RenderPlan(state: state, material: material ?? self.material, originals: app.original, inserts: app.inserted)
+    }
+
+    /// The footage at a time in the cut. Text and clips are pinned to it, so they stay with the words being said.
+    func point(at seconds: Double) -> SourcePoint? {
+        let latest = max(0, timeline.duration.seconds - 0.3)
+        return timeline.sourceTime(at: MediaTime(rounding: min(max(seconds, 0), latest))).map { SourcePoint(asset: $0.asset, time: $0.time) }
+    }
+
+    /// Where something new goes. The picture on screen began up to a frame before the playhead, and it has to be part of it.
+    var playhead: SourcePoint? {
+        let now = player.time
+        let part = timeline.clip(at: MediaTime(rounding: now))?.start.seconds ?? 0
+        return point(at: max(part, now - 0.045))
+    }
+
     // MARK: Playing
 
     /// The moment of original footage on screen. It stays put while the edit around it changes.
@@ -150,6 +228,8 @@ final class EditorModel {
 
     private func refresh(at instant: (asset: AssetID, time: MediaTime)?, play: Bool = false) {
         missing = app.missingFootage(in: project)
+        parts = state.parts(in: material)
+        part = isComparing ? nil : find(part)
         guard missing.isEmpty else { return }
         let plan = isComparing ? RenderPlan.original(of: project, originals: app.original) : app.plan(for: project)
         player.load(plan, at: position(of: instant), play: play)
@@ -163,9 +243,6 @@ final class EditorModel {
         Feedback.send(.choice)
         refresh(at: instant, play: play ?? wasPlaying)
     }
-
-    /// About a second either side of a join, over and over.
-    func audition(_ join: Join) { player.loop((join.time.seconds - 1)...(join.time.seconds + 1)) }
 
     func show(_ id: SegmentID) {
         compare(false, play: false)
