@@ -171,7 +171,16 @@ old() {
     *) echo "FAILED: this needs Xcode 16, not $version. Try: sudo xcode-select -s /Applications/Xcode_16.2.app"; failed=1; return ;;
   esac
   packages
-  TRIM_SIMULATOR="${TRIM_SIMULATOR:-iPhone 16}" app
+  # GitHub's Macs only keep the simulators of the Xcode they come with, so this builds for any of them instead of
+  # running on one. It compiles the app, its tests and its screen tests, which is what an older Xcode could trip on.
+  say "App build on Xcode $version"
+  sample
+  limit 1500 xcodebuild build -project TrimAI.xcodeproj -scheme TrimAI -sdk iphonesimulator \
+    -destination "generic/platform=iOS Simulator" -derivedDataPath "$build/old" >"$results/OldXcode.log" 2>&1
+  local code=$?
+  important <"$results/OldXcode.log"
+  [ $code -eq 0 ] || tail -25 "$results/OldXcode.log"
+  result $code "app build on Xcode $version"
 }
 
 release() {
