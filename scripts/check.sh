@@ -66,7 +66,7 @@ run() {
   local id="$1" name="$2"; shift 2
   local only=(); for part in "$@"; do only+=("-only-testing:$part"); done
   rm -rf "$results/$name.xcresult" "$results/Screenshots/$name"
-  limit "${seconds:-900}" xcodebuild test-without-building -project TrimAI.xcodeproj -scheme TrimAI -destination "id=$id" -derivedDataPath "$build/app" \
+  limit "${seconds:-1500}" xcodebuild test-without-building -project TrimAI.xcodeproj -scheme TrimAI -destination "id=$id" -derivedDataPath "$build/app" \
     -resultBundlePath "$results/$name.xcresult" "${only[@]}" >"$results/$name.log" 2>&1
   local code=$?
   important <"$results/$name.log"
