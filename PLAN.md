@@ -24,7 +24,7 @@ PROGRESS.md says what each check covered.
 
 ## Needed from the owner
 
-- An OpenRouter key with credit for the line test, which covers the Chinese models and GPT, and 10 to 20 real videos from different people with what should stay in each.
+- For the line test, which now comes down to GPT-6.2 Sol and Claude Opus 5.5: 10 to 20 real videos from different people with what should stay in each.
 - A raw recording with its sound and mistakes left in. It stays off GitHub.
 - An Apple developer team, to run the app on an iPhone.
 - A privacy policy address, before the App Store.

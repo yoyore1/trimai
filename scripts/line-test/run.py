@@ -76,7 +76,13 @@ def ask_routed(client, model, effort, rules, case):
 def ask(client, model, effort, rules, case):
     """The answer's text, the tokens it used and how long it took. No stand-in model: every answer has to be this model's own."""
     if model in ROUTED:
-        return ask_routed(client, model, effort, rules, case)
+        for _ in range(30):  # It sets money aside for answers on their way, and says no until that's settled. Waiting isn't counted as the model's time.
+            try:
+                return ask_routed(client, model, effort, rules, case)
+            except Exception as error:
+                if getattr(error, "status_code", None) != 402 or "in-flight" not in str(error):
+                    raise
+                time.sleep(4)
     started = time.monotonic()
     if MODELS[model][0] == "anthropic":
         reply = client.messages.create(
@@ -235,6 +241,7 @@ def main():
     options.add_argument("--made-up", type=int, default=8, help="how many of each kind of made-up video")
     options.add_argument("--times", type=int, default=1, help="how often each model gets each video")
     options.add_argument("--limit", type=float, default=8, help="stop before spending more dollars than this")
+    options.add_argument("--at-once", type=int, default=8, help="how many questions wait for an answer at the same time")
     options.add_argument("--wrong", action="store_true", help="show every wrong cut")
     options = options.parse_args()
 
@@ -306,7 +313,7 @@ def main():
         run(next(job for job in jobs if job[0] == model))
         if failed[model]:
             stopped.add(model)
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(options.at_once) as pool:
         list(pool.map(run, jobs))
 
     print()

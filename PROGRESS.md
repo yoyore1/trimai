@@ -41,18 +41,23 @@ The owner says the next try was good, start and end included, except for one lin
 
 Fixing one line at a time only fixes the mistakes already seen. `scripts/line-test.sh` gives our rules and six AI models the same test videos and counts the wrong cuts. The AI only picks which lines stay; our code still makes the cuts.
 
-The first run was on 19 December 2026, with Claude models only and no real videos:
+The first runs were on 19 December 2026, with made-up and written videos only, no real ones. The models in the table got every video twice:
 
-| Who picks the lines | Made-up videos | Written ones | Cost for a test video |
-| --- | --- | --- | --- |
-| Our rules | 88 of 100 | 13 of 36 | Nothing |
-| Claude Opus 5.5, medium effort, asked twice | 188 of 200 | 72 of 72 | 0.7 cents |
-| Claude Haiku 5.5, medium effort, asked twice | 155 of 200 | 65 of 72 | Under a tenth of a cent |
+| Who picks the lines | Made-up videos | Written ones | Videos that lost words | Usual wait | Cost for a test video |
+| --- | --- | --- | --- | --- | --- |
+| Our rules | 88 of 100 | 13 of 36 | 2 of 136 | None | Nothing |
+| Claude Opus 5.5 | 188 of 200 | 72 of 72 | 2 of 272 | 1.7 s | 0.7 cents |
+| GPT-6.2 Sol | 188 of 200 | 72 of 72 | 3 of 272 | 0.8 s | 0.16 cents |
+| Kimi K3.1 Pro | 184 of 200 | 72 of 72 | 8 of 272 | 2.1 s, once 58 s | 0.37 cents |
+| DeepSeek V4.1 Flash (14 December) | 181 of 200 | 71 of 72 | 8 of 272 | 4.7 s, once 62 s | 0.03 cents |
+| Qwen4 Max | 178 of 200 | 72 of 72 | 12 of 272 | 4.9 s, once 34 s | 0.23 cents |
+| Claude Haiku 5.5 | 155 of 200 | 65 of 72 | 40 of 272 | 2.7 s | Under a tenth of a cent |
 
+- GPT-6.2 Sol is the one to beat: level with Opus, quicker, and about a quarter of the price. It came out the same, right or wrong, both times on every video.
 - Three of the made-up videos can't be cut right by anyone, because of where the lines are split.
-- Opus came out the same, right or wrong, both times on 132 of 136 videos.
-- Low effort was worse for every model. Sonnet 5.5 was worse than Haiku on the 60 videos it got, so it wasn't taken further.
-- Claude wrote the written videos and the instructions, and the test videos are short. That may flatter Claude. GPT and 11 Chinese models are ready to run through OpenRouter (`--models deepseek/deepseek-v4.1-flash-1214` and so on) but haven't been asked yet. Real videos decide.
+- Claude and GPT ran at medium effort. Kimi, DeepSeek and Qwen have no medium, so they ran at high, which is part of why they're slower.
+- Left out after 60 videos: Sonnet 5.5 (43 right), Qwen4 35B (50 of 60), GLM 5.4 (52 of 58) and MiMo V2.6 Pro (57 of 59, but one answer took over two minutes).
+- Claude wrote the written videos and the instructions, and the test videos are short. Real videos decide, and nothing has been built into the app.
 
 ## What has been proven
 
