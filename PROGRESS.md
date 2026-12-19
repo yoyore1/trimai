@@ -37,6 +37,15 @@ The first try made the cut worse: 2.6 quiet seconds at the start, long pauses le
 
 The owner says the next try was good, start and end included, except for one line that was said twice with a short pause between. The recogniser put a question mark after the first try, and a finished line only counted as repeated after 0.7 seconds of quiet. Now the first try goes whenever the second says all of it and carries on. The talking lost in the try before that was never explained, so watch for it.
 
+## Saves that failed now and then
+
+On 19 December a save on the owner's iPhone was thrown away: "The picture lasts 13.365 s instead of 13.203 s". Others had worked.
+
+The file was most likely fine and the check was wrong. Video is stored with its frames slightly out of order, so a file can start late inside and tell the player to skip that part. The check didn't follow that. The late start is usually a frame or two, but when a camera misses some frames it can be as long as the gap, depending on which frame the gap falls on. Past 0.1 seconds the save was refused.
+
+- Proven on a Mac: clips with missing frames gave the same message, and the files themselves ended where they should. With the check fixed, every one of those cuts saves and measures within 0.03 seconds. A file that really is too long, too short or damaged is still refused.
+- Not proven: the same video saving on the owner's iPhone. This may also be why the very first save failed, but that one left no report.
+
 ## Rules or AI
 
 Fixing one line at a time only fixes the mistakes already seen. `scripts/line-test.sh` gives our rules and six AI models the same test videos and counts the wrong cuts. The AI only picks which lines stay; our code still makes the cuts.

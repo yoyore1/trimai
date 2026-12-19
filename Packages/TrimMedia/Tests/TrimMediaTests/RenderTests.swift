@@ -176,11 +176,22 @@ private func frames(_ asset: AVAsset, _ composition: AVVideoComposition? = nil, 
         let clip = try await TestClip.make(seconds: 3, tones: [0...3])
         try await FileInspector.check(clip, lasts: .seconds(3), hasAudio: true)
         await #expect(throws: ExportError.self) { try await FileInspector.check(clip, lasts: .seconds(4), hasAudio: true) }
+        await #expect(throws: ExportError.self) { try await FileInspector.check(clip, lasts: .milliseconds(2800), hasAudio: true) }
         let silent = try await TestClip.make(seconds: 3, tones: nil)
         await #expect(throws: ExportError.self) { try await FileInspector.check(silent, lasts: .seconds(3), hasAudio: true) }
         let broken = TestClip.folder.appendingPathComponent("broken.mp4")
         try Data(contentsOf: clip).prefix(20_000).write(to: broken)
         await #expect(throws: (any Error).self) { try await FileInspector.check(broken, lasts: .seconds(3), hasAudio: true) }
+    }
+
+    /// A phone that misses a few frames leaves one that is shown for longer. The encoder stores frames out of order, so it then starts
+    /// the picture late inside the file and has the player skip that part. How late depends on where the gap falls, so a few starts are tried.
+    @Test(arguments: [300, 334, 367, 400]) func missingFramesDontStopASave(_ start: Int) async throws {
+        let clip = try await TestClip.make(seconds: 6, tones: [0...6], movement: 0...6, missing: 40..<48)
+        func range(_ start: Int, _ end: Int) -> MediaRange { MediaRange(start: .milliseconds(Int64(start)), end: .milliseconds(Int64(end))) }
+        let plan = RenderPlan(clips: [(clip, range(start, 2500)), (clip, range(4000, 5277))], shape: .vertical)
+        let file = try await CutExporter.export(plan, to: TestClip.folder.appendingPathComponent("cut.mp4"))
+        #expect(abs(try await AVURLAsset(url: file.url).load(.duration).seconds - plan.duration.seconds) < 0.05)
     }
 
     @Test func missingFootageIsReported() async throws {

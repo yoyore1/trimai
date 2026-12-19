@@ -16,8 +16,10 @@ enum TestClip {
     }
 
     /// `tones` are the stretches with sound. Nil makes a clip with no sound track at all. `room` is a steady hiss behind them.
+    /// `missing` frames were never filmed, as when a phone is too busy to keep up.
     static func make(seconds: Double, size: CGSize = CGSize(width: 360, height: 640), tones: [ClosedRange<Double>]? = [],
-                     isRotated: Bool = false, movement: ClosedRange<Double>? = nil, room: Double = 0) async throws -> URL {
+                     isRotated: Bool = false, movement: ClosedRange<Double>? = nil, room: Double = 0,
+                     missing: Range<Int>? = nil) async throws -> URL {
         let url = folder.appendingPathComponent("clip.mov")
         let writer = try AVAssetWriter(url: url, fileType: .mov)
         let stored = isRotated ? CGSize(width: size.height, height: size.width) : size
@@ -47,6 +49,7 @@ enum TestClip {
         // Picture and sound are fed separately, because the writer holds one back until the other catches up.
         let frames = Int((seconds * Double(fps)).rounded())
         async let picture: Void = feed(video, count: frames) { index in
+            if missing?.contains(index) == true { return true }
             let isMoving = movement?.contains(Double(index) / Double(fps)) ?? false
             guard writer.status == .writing,
                   let buffer = frame(index, stored, upright: size, isRotated: isRotated, isMoving: isMoving, pool: pool) else { return false }

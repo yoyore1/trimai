@@ -122,8 +122,12 @@ public enum FileInspector {
         var count = 0
     }
 
-    /// Reads every sample's time without decoding the picture.
+    /// Reads every sample's time without decoding the picture. The encoder stores frames out of order, so a file can start late inside
+    /// and tell the player to skip that part. Footage with missing frames can start late by more than a whole gap, so these are the times
+    /// a player shows.
     static func timing(of track: AVAssetTrack, in asset: AVAsset) async throws -> Timing {
+        let first = try await track.load(.segments).first { !$0.isEmpty }?.timeMapping
+        let late = first.map { $0.source.start - $0.target.start } ?? .zero
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
         output.alwaysCopiesSampleData = false
@@ -139,7 +143,7 @@ public enum FileInspector {
             if order <= lastDecode { timing.isInOrder = false }
             lastDecode = order
             let duration = CMSampleBufferGetDuration(buffer)
-            timing.end = max(timing.end, (shown + (duration.isNumeric ? duration : .zero)).seconds)
+            timing.end = max(timing.end, (shown - late + (duration.isNumeric ? duration : .zero)).seconds)
             timing.count += CMSampleBufferGetNumSamples(buffer)
         }
         if reader.status == .failed { throw ExportError.didNotCheckOut("The file can’t be read to the end") }
