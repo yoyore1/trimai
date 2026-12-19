@@ -60,6 +60,8 @@ private struct OlderOnly: Listening {
         let asset = SourceAsset(id: "take", fileName: sound.lastPathComponent, duration: duration, hasAudio: true)
         let project = try await FootageAnalyst(listener: listener).project(for: ProcessingJob(title: "Spoken", clips: [JobClip(asset: asset)]),
                                                                           originals: { _ in sound }, locale: Locale(identifier: "en_US"))
+        // Every word with its times, which is what the cut stands on.
+        for line in TestNotes.text.split(separator: "\n") { print("SPEECH: \(name) \(line)") }
         for moment in project.state.report(in: project.material) {
             print("SPEECH: \(name) \(String(format: "%5.2f to %5.2f", moment.segment.range.start.seconds, moment.segment.range.end.seconds)) \(moment.status) “\(moment.segment.transcript)”")
         }

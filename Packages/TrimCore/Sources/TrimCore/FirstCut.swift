@@ -440,11 +440,18 @@ private struct SoundLevels {
         let sorted = track.decibels.sorted()
         let floor = sorted[sorted.count / 10]
         let spoken = words.flatMap { track.values(in: $0.range) }.sorted()
-        let speech = spoken.isEmpty ? sorted[sorted.count * 9 / 10] : spoken[spoken.count / 2]
+        let speech = spoken.isEmpty ? sorted[sorted.count * 9 / 10] : Self.voice(in: spoken, floor: floor)
         self.track = track
         quiet = floor + max(6, (speech - floor) * 0.3)
         // In a loud room the gap between voice and background is too small to mean anything.
         isReliable = speech - floor >= 12
+    }
+
+    /// How loud the voice usually is. Some recognisers stretch every word over the pause beside it, so the silence inside the words
+    /// is left out. Otherwise a quiet room with long pauses looks like a loud one.
+    private static func voice(in spoken: [Float], floor: Float) -> Float {
+        let loud = spoken.drop { $0 <= floor + 6 }
+        return loud.count * 10 >= spoken.count ? loud[loud.startIndex + loud.count / 2] : spoken[spoken.count / 2]
     }
 
     func isQuiet(_ range: MediaRange) -> Bool {
@@ -468,6 +475,13 @@ private struct SoundLevels {
             let after = position + 1 < runs.count ? runs[position + 1].lowerBound - run.upperBound : values.endIndex - run.upperBound
             return Double(min(before, after)) * step < isolated
         }.map(\.element)
+        // The tail of the word before, or the first sound of the next one, with a pause between it and this word. The words it
+        // belongs to look after it.
+        let crumb = 0.12, apart = 0.3
+        if runs.count > 1, runs[0].lowerBound == values.startIndex, Double(runs[0].count) * step <= crumb + 0.001,
+           Double(runs[1].lowerBound - runs[0].upperBound) * step >= apart { runs.removeFirst() }
+        if runs.count > 1, let last = runs.last, last.upperBound == values.endIndex, Double(last.count) * step <= crumb + 0.001,
+           Double(last.lowerBound - runs[runs.count - 2].upperBound) * step >= apart { runs.removeLast() }
         guard let first = runs.first, let last = runs.last else { return range }
         // The softest part of a sound is too quiet to see, so a little is left around it. Shorter silences belong to the word.
         let margin = MediaTime.milliseconds(60), silence = MediaTime.milliseconds(150)

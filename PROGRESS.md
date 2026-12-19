@@ -31,7 +31,9 @@ The owner cut a video on a real iPhone, from a build made with Xcode 16.2. The c
 
 **Next, on the iPhone.** Add the same video as a new project, because an old project keeps its old cut. Look at the pauses, then save it and copy the test report. Still to write: tests in `TrimMedia` for the older recogniser's path.
 
-**Trying Apple's newer speech recognition.** The owner's iPhone has iOS 26, but this Mac can't have the newest Xcode. GitHub now makes that build, and `scripts/install-newer.sh` signs and installs it. The first thing to find out is whether the newer recogniser times words better on the owner's videos.
+**Trying Apple's newer speech recognition.** The owner's iPhone has iOS 26, but this Mac can't have the newest Xcode. GitHub now makes that build, and `scripts/install-newer.sh` signs and installs it.
+
+The first try made the cut worse: 2.6 quiet seconds at the start, long pauses left in, and some talking cut out. Run on the real sound, word times without gaps reproduce the quiet parts: the room looked too loud to trust, so nothing was cut. That is fixed, and the same sound goes from 17.7 seconds to about 12. The lost talking hasn't been explained yet, because the notes didn't list the newer recogniser's words. Now they do. Saving worked on the iPhone this time.
 
 ## What has been proven
 

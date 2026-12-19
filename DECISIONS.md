@@ -81,6 +81,7 @@
 - The older recogniser hears one stretch of talking at a time, and only its settled answers become words. Its guesses carry times that mean nothing, and after a pause it can forget what came before. Apple's forums describe both: [times](https://developer.apple.com/forums/thread/785389), [forgetting](https://developer.apple.com/forums/thread/731761).
 - Words it forgot without settling are kept and placed where the sound is. Words with no sound to belong to are left out.
 - Sound has the last word on where a word starts and ends. The recogniser can let the word before a pause run on for half a second, so a clear silence of 0.15 seconds or more inside a word's times is given back to the pause. A word too soft to hear keeps its times.
+- Apple's newer recogniser leaves no gaps between words, so every pause ends up inside one. It hears one stretch of talking at a time too, and the silence inside words doesn't count when judging how loud the voice is.
 - When word times can't be true, the clip is cut on its silences alone. A wrong transcript must never chop up a clip.
 - Test builds keep notes about the last clip they read or saved, and can copy them as a report. The notes hold what was said, so they stay on the phone until the tester copies them, and release builds keep none.
 

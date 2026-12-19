@@ -8,7 +8,7 @@ import TrimMedia
 /// the clip, so it only leaves the phone when the tester copies it. Release builds don't have it.
 enum TestReport {
     /// Changes when the way the app listens changes, so a report says which build made it.
-    static let listening = "2, one stretch of talking at a time"
+    static let listening = "3, both recognisers hear one stretch of talking at a time"
 
     @MainActor static func text(for project: ProjectDocument) -> String {
         let filmed = project.material.assets.reduce(MediaTime.zero) { $0 + $1.duration }

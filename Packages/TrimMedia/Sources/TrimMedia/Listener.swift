@@ -168,7 +168,17 @@ struct NewerListener {
             try Task.checkCancellation()
             throw ListeningError.needsDownload
         }
-        let analyzer = SpeechAnalyzer(modules: [recogniser.module])
+        // It times a word to the next one, across any pause between them. Hearing one stretch of talking at a time keeps every word
+        // where it was said. A recogniser can only be used once, so each stretch gets its own.
+        return try await Stretches.words(in: recording, called: "Newer") { part, _, _ in
+            guard let fresh = await self.recogniser(for: locale) else { throw ListeningError.failed }
+            let words = try await Self.hear(part, with: fresh)
+            return (words, "\(words.count) words")
+        }
+    }
+
+    private static func hear(_ recording: URL, with recogniser: Recogniser) async throws -> [HeardWord] {
+        let analyzer = SpeechAnalyzer(modules: [recogniser.module], options: .init(priority: .userInitiated, modelRetention: .lingering))
         let collecting = Task { try await recogniser.words() }
         do {
             if let end = try await analyzer.analyzeSequence(from: AVAudioFile(forReading: recording)) {
@@ -200,20 +210,19 @@ enum WordTiming {
     }
 }
 
-/// The recogniser every supported iPhone has. It was made for dictating a sentence: while it listens it sends guesses whose
-/// times mean nothing, after a pause it can forget what came before, and it only times words properly in an answer it has
-/// settled. So it hears one stretch of talking at a time, and only what it settled becomes words.
-struct OlderListener {
-    /// Hears one short recording. Tests put something else here, because the real one needs a person to allow it.
-    var hear: @Sendable (URL, Locale) async throws -> HeardCollector = { try await OlderListener.recognise($0, $1) }
+/// Hears a recording one stretch of talking at a time, so that no word can reach across a long pause.
+enum Stretches {
+    /// Hears one stretch: the recording of it, its length, and where there is sound in it. Answers with words timed from its start,
+    /// and what to write down about them.
+    typealias Hear = (URL, Double, [ClosedRange<Double>]) async throws -> (words: [HeardWord], note: String)
 
-    func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
+    static func words(in recording: URL, called name: String, hear: Hear) async throws -> [HeardWord] {
         guard let loudness = try await SoundReader.loudness(of: recording) else { return [] }
         let length = MediaTime(rounding: Double(loudness.decibels.count) * loudness.step.seconds)
         let found = SpeechSpans.find(in: loudness)
         let spans = found ?? SpeechSpans.pieces(of: length, loudness: loudness)
         let room = found == nil ? " (the room is too loud to find the pauses)" : ""
-        TestNotes.add("  Older recogniser: \(Self.clock(length.seconds)) s of sound, \(spans.count) stretches of talking\(room)")
+        TestNotes.add("  \(name) recogniser: \(clock(length.seconds)) s of sound, \(spans.count) stretches of talking\(room)")
 
         var words: [HeardWord] = []
         var (unheard, total) = (0.0, 0.0)
@@ -223,18 +232,16 @@ struct OlderListener {
             defer { try? FileManager.default.removeItem(at: part) }
             try await SoundReader.extract(recording, range: span, to: part)
             total += span.duration.seconds
-            let place = "    \(Self.clock(span.start.seconds))–\(Self.clock(span.end.seconds))"
+            let place = "    \(clock(span.start.seconds))–\(clock(span.end.seconds))"
             do {
-                let collector = try await hear(part, locale)
-                let heard = collector.words(length: span.duration.seconds, talking: loudness.talking(in: span))
+                let heard = try await hear(part, span.duration.seconds, loudness.talking(in: span))
                 let placed = heard.words.map { word in
                     HeardWord(text: word.text, range: MediaRange(start: span.start + word.range.start, end: span.start + word.range.end),
                               confidence: word.confidence)
                 }
                 words += placed
-                let said = placed.map { "\($0.text)@\(Self.clock($0.range.start.seconds))" }.joined(separator: " ")
-                let counts = "\(collector.updates) answers, \(collector.settled) settled, \(collector.restarts) restarts"
-                TestNotes.add("\(place): \(counts), \(heard.estimated) placed by sound, \(heard.dropped) left out → \(said)")
+                let said = placed.map { "\($0.text)@\(clock($0.range.start.seconds))–\(clock($0.range.end.seconds))" }.joined(separator: " ")
+                TestNotes.add("\(place): \(heard.note) → \(said)")
             } catch ListeningError.failed {
                 // One stretch that can't be read isn't a reason to give up on the rest.
                 unheard += span.duration.seconds
@@ -248,6 +255,23 @@ struct OlderListener {
     }
 
     private static func clock(_ seconds: Double) -> String { String(format: "%.2f", seconds) }
+}
+
+/// The recogniser every supported iPhone has. It was made for dictating a sentence: while it listens it sends guesses whose
+/// times mean nothing, after a pause it can forget what came before, and it only times words properly in an answer it has
+/// settled. So it hears one stretch of talking at a time, and only what it settled becomes words.
+struct OlderListener {
+    /// Hears one short recording. Tests put something else here, because the real one needs a person to allow it.
+    var hear: @Sendable (URL, Locale) async throws -> HeardCollector = { try await OlderListener.recognise($0, $1) }
+
+    func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
+        try await Stretches.words(in: recording, called: "Older") { part, length, talking in
+            let collector = try await hear(part, locale)
+            let heard = collector.words(length: length, talking: talking)
+            let counts = "\(collector.updates) answers, \(collector.settled) settled, \(collector.restarts) restarts"
+            return (heard.words, "\(counts), \(heard.estimated) placed by sound, \(heard.dropped) left out")
+        }
+    }
 
     static func recognise(_ recording: URL, _ locale: Locale) async throws -> HeardCollector {
         guard await SpeechPermission.request() else { throw ListeningError.notAllowed }

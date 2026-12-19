@@ -58,4 +58,36 @@ import Testing
     @Test func aLoudRoomProvesNothing() throws {
         #expect(try shoot(late: 0.56, room: -24).quiet > 0.6)
     }
+
+    /// As Apple's newer recogniser did on the owner's iPhone: no gaps at all, so every pause was inside a word.
+    enum Stretch: CaseIterable { case toTheNext, fromTheLast, half }
+    @Test(arguments: Stretch.allCases, [0.0, 0.08]) func wordsThatLeaveNoGapsHideNothing(_ stretch: Stretch, tail: Double) throws {
+        let said: [(String, Double, Double)] = [("Plant", 2.6, 2.9), ("the", 2.9, 3.0), ("seeds", 3.0, 3.5), ("today.", 5.6, 6.1),
+                                                ("Water", 7.6, 7.9), ("them", 7.9, 8.2), ("weekly.", 10.4, 11.0)]
+        let words = said.indices.map { index -> HeardWord in
+            let (text, start, end) = said[index]
+            let (last, next) = (index > 0 ? said[index - 1].2 : 0, index + 1 < said.count ? said[index + 1].1 : 13)
+            let (from, to) = switch stretch {
+            case .toTheNext: (start, next)
+            case .fromTheLast: (last, end)
+            case .half: ((last + start) / 2, (end + next) / 2)
+            }
+            return HeardWord(text: text, range: MediaRange(start: MediaTime(rounding: from), end: MediaTime(rounding: to)), confidence: 0.9)
+        }
+        // Most of this is silence, and a word's sound can carry on a little past its time.
+        let levels = (0..<650).map { index -> Float in
+            let time = Double(index) * 0.02 + 0.01
+            return said.contains { $0.1 < time && time < $0.2 + tail } ? -20 : (index % 3 == 0 ? -47 : -50)
+        }
+        let asset = SourceAsset(id: "clip", fileName: "clip.mov", duration: .seconds(13), hasAudio: true)
+        let moving = [MotionSample(range: MediaRange(start: .zero, end: .seconds(2)), amount: 0.2)]
+        let cut = try FirstCutBuilder.build([ClipEvidence(asset: asset, words: words, loudness: LoudnessTrack(step: .milliseconds(20), decibels: levels),
+                                                          motion: moving)])
+        #expect(cut.heard == "Plant the seeds today. Water them weekly.")
+        let start = try #require(cut.timeline.clips.first?.source.start.seconds)
+        #expect(start > 2.1 && start < 2.4)
+        // Up to 3.4 seconds can be heard. Three pauses, the start and the end may add a little each.
+        #expect(cut.timeline.duration.seconds < 5.2)
+        for word in said { #expect(cut.timeline.timelineTime(forSource: MediaTime(rounding: (word.1 + word.2) / 2), in: "clip") != nil) }
+    }
 }
