@@ -86,7 +86,8 @@
 
 ## Xcode
 
-- The app builds on Xcode 16.2 as well as 26, because not every Mac can have the newest one. Apple's newer speech recognisers only exist in Xcode 26, so an older Xcode leaves them out and every iPhone's own recogniser listens instead. Most people's iPhones use that one anyway.
+- The app builds on Xcode 16.2 as well as 26, because not every Mac can have the newest one. Apple's newer speech recognisers only exist in Xcode 26, so an older Xcode leaves them out and every iPhone's own recogniser listens instead. By June 2026 Apple counted 79% of iPhones on iOS 26, so most people would get the newer ones from a release build.
+- A Mac that can't have the newest Xcode still gets a test build made with it. GitHub builds the app unsigned after every push, and `scripts/install-newer.sh` signs it on the Mac and installs it. The certificate never leaves the Mac, and the build GitHub keeps for a week holds only what's already public.
 - Widths and times are never mixed in one sum. An older Swift can't choose between the two kinds of number, so each crossing is written out.
 
 ## Public repository

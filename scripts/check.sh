@@ -10,6 +10,7 @@
 #   scripts/check.sh small      on the smallest iPhone, with Reduce Motion on
 #   scripts/check.sh large      with large text
 #   scripts/check.sh old        the same on the oldest Xcode the app supports, 16.2
+#   scripts/check.sh phone      an unsigned build for a real iPhone, which scripts/install-newer.sh signs and installs
 #   scripts/check.sh payments   buying, trials and minutes against a pretend App Store. Set aside for now, and still
 #                               failing, so nothing else runs it. See PROGRESS.md
 #
@@ -183,6 +184,23 @@ old() {
   result $code "app build on Xcode $version"
 }
 
+# A test build for a real iPhone, for Macs that can't have the Xcode it's made with. It holds nothing private: no team, the
+# stand-in bundle ID and a drawn sample.
+phone() {
+  say "Unsigned iPhone build"
+  xcodebuild -version | head -1
+  sample
+  limit 1500 xcodebuild build -project TrimAI.xcodeproj -scheme TrimAI -configuration Debug -sdk iphoneos \
+    -destination "generic/platform=iOS" -derivedDataPath "$build/phone" CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO >"$results/Phone.log" 2>&1
+  local code=$?
+  important <"$results/Phone.log"
+  result $code "iPhone build"
+  [ $code -eq 0 ] || return
+  # Packed, because GitHub's own packing forgets which files are programs.
+  tar -czf "$results/TrimAI-iphone.tar.gz" -C "$build/phone/Build/Products/Debug-iphoneos" TrimAI.app
+  result $? "packed for installing"
+}
+
 release() {
   say "Release build"
   # With the clip here, this also proves that it's left out.
@@ -202,8 +220,8 @@ release() {
 }
 
 case "${1:-all}" in
-  packages|app|screens|release|dark|small|large|old|payments) "$1" ;;
+  packages|app|screens|release|dark|small|large|old|phone|payments) "$1" ;;
   all) packages; app; screens; release ;;
-  *) echo "Use packages, app, screens, release, dark, small, large, old or payments."; exit 2 ;;
+  *) echo "Use packages, app, screens, release, dark, small, large, old, phone or payments."; exit 2 ;;
 esac
 exit $failed

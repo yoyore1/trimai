@@ -1,0 +1,102 @@
+#!/bin/bash
+# Puts a build made with the newest Xcode on your iPhone, from a Mac that can't have it.
+# GitHub builds the app after every push, unsigned. This fetches the build of the commit you're on, signs it with this Mac's
+# own certificate and installs it over the one on the phone. Projects stay. Nothing private leaves the Mac.
+#
+# Needed once: press Run in Xcode with the iPhone plugged in, so that Xcode makes the signing files.
+#
+#   scripts/install-newer.sh                  fetch, sign and install
+#   scripts/install-newer.sh --app <folder>   use this TrimAI.app instead of GitHub's
+#   scripts/install-newer.sh --sign-only      stop before installing
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+stop() { echo "STOPPED: $1"; exit 1; }
+given="" install=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --app) given="${2:-}"; [ -d "$given" ] || stop "there is no app at '$given'."; shift 2 ;;
+    --sign-only) install=0; shift ;;
+    *) stop "use --app <folder> or --sign-only." ;;
+  esac
+done
+
+value() { sed -n "s/^$1 *= *//p" Config/Signing.local.xcconfig 2>/dev/null | tail -1 | tr -d '\r' | sed 's/[[:space:]]*$//'; }
+bundle="$(value TRIM_BUNDLE_ID)" team="$(value DEVELOPMENT_TEAM)"
+[ -n "$bundle" ] && [ -n "$team" ] || stop "run scripts/setup-iphone.sh first."
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/trimai-newer.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+xcrun devicectl list devices --json-output "$work/devices.json" >/dev/null 2>&1 || true
+phone="$(python3 - "$work/devices.json" <<'PYTHON'
+import json, sys
+try: devices = json.load(open(sys.argv[1]))["result"]["devices"]
+except Exception: devices = []
+for device in devices:
+    hardware, connection = device.get("hardwareProperties", {}), device.get("connectionProperties", {})
+    if hardware.get("deviceType") == "iPhone" and hardware.get("reality") == "physical" and connection.get("tunnelState") != "unavailable":
+        print(device["identifier"], hardware.get("udid", "")); break
+PYTHON
+)"
+[ -n "$phone" ] || stop "no iPhone found. Plug it in and unlock it."
+
+if [ -n "$given" ]; then
+  ditto "$given" "$work/TrimAI.app"
+else
+  commit="$(git rev-parse HEAD)"
+  run="$(gh api "repos/{owner}/{repo}/actions/artifacts?name=iphone-app&per_page=50" \
+    --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_sha == \"$commit\")][0].workflow_run.id // empty")"
+  [ -n "$run" ] || stop "GitHub has no iPhone build of this commit yet. Push it, give it a few minutes and try again."
+  gh run download "$run" --name iphone-app --dir "$work/download"
+  tar -xzf "$work/download/TrimAI-iphone.tar.gz" -C "$work"
+fi
+app="$work/TrimAI.app"
+[ -f "$app/Info.plist" ] || stop "that isn't an app."
+[ "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos ] || stop "that build isn't for a real iPhone."
+echo "Built with $(plutil -extract DTSDKName raw "$app/Info.plist")"
+
+# The signing file Xcode made for this bundle ID and this phone, and the certificate on this Mac that goes with it.
+security find-identity -v -p codesigning >"$work/identities"
+identity="$(python3 - "$work" "$team.$bundle" "${phone#* }" <<'PYTHON'
+import datetime, glob, hashlib, os, plistlib, re, shutil, subprocess, sys
+work, wanted, udid = sys.argv[1:4]
+owned = set(re.findall(r"\b[0-9A-F]{40}\b", open(os.path.join(work, "identities")).read()))
+home, choices = os.path.expanduser("~/Library"), []
+for folder in ("Developer/Xcode/UserData/Provisioning Profiles", "MobileDevice/Provisioning Profiles"):
+    for path in glob.glob(os.path.join(home, folder, "*.mobileprovision")):
+        decoded = subprocess.run(["security", "cms", "-D", "-i", path], capture_output=True)
+        if decoded.returncode: continue
+        profile = plistlib.loads(decoded.stdout)
+        rights, name = profile["Entitlements"], profile["Entitlements"].get("application-identifier", "")
+        fits = name == wanted or (name.endswith("*") and wanted.startswith(name[:-1]))
+        if not fits or not rights.get("get-task-allow") or udid not in profile.get("ProvisionedDevices", []): continue
+        if profile["ExpirationDate"] < datetime.datetime.utcnow(): continue
+        for certificate in profile["DeveloperCertificates"]:
+            mark = hashlib.sha1(certificate).hexdigest().upper()
+            if mark in owned: choices.append((name == wanted, profile["ExpirationDate"], path, mark, rights))
+if choices:
+    _, _, path, mark, rights = max(choices, key=lambda choice: choice[:2])
+    shutil.copy(path, os.path.join(work, "profile"))
+    kept = {"application-identifier": wanted, "get-task-allow": True,
+            "com.apple.developer.team-identifier": rights["com.apple.developer.team-identifier"]}
+    plistlib.dump(kept, open(os.path.join(work, "rights.plist"), "wb"))
+    print(mark)
+PYTHON
+)"
+[ -n "$identity" ] || stop "no signing file for this phone. Press Run in Xcode once with the iPhone plugged in, then try again."
+
+plutil -replace CFBundleIdentifier -string "$bundle" "$app/Info.plist"
+cp "$work/profile" "$app/embedded.mobileprovision"
+# The parts inside are signed before the app around them.
+find "$app" \( -name '*.dylib' -o -name '*.framework' \) -print0 | while IFS= read -r -d '' part; do
+  codesign --force --sign "$identity" --timestamp=none "$part" 2>/dev/null || exit 1
+done
+codesign --force --sign "$identity" --timestamp=none --entitlements "$work/rights.plist" --generate-entitlement-der "$app" 2>/dev/null \
+  || stop "this Mac couldn't sign the app. If it asked to use the keychain, allow it and try again."
+codesign --verify --deep --strict "$app" || stop "the signature doesn't hold."
+echo "Signed"
+
+[ $install -eq 1 ] || exit 0
+xcrun devicectl device install app --device "${phone%% *}" "$app" >"$work/install.log" 2>&1 || { tail -15 "$work/install.log"; stop "the iPhone refused it."; }
+echo "Installed on the iPhone"

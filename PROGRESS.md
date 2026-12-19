@@ -31,6 +31,8 @@ The owner cut a video on a real iPhone, from a build made with Xcode 16.2. The c
 
 **Next, on the iPhone.** Add the same video as a new project, because an old project keeps its old cut. Look at the pauses, then save it and copy the test report. Still to write: tests in `TrimMedia` for the older recogniser's path.
 
+**Trying Apple's newer speech recognition.** The owner's iPhone has iOS 26, but this Mac can't have the newest Xcode. GitHub now makes that build, and `scripts/install-newer.sh` signs and installs it. The first thing to find out is whether the newer recogniser times words better on the owner's videos.
+
 ## What has been proven
 
 Everything here ran on [GitHub's Macs, run 50439826566](https://github.com/yoyore1/trimai/actions/runs/50439826566), on simulated iPhones.

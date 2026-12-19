@@ -20,6 +20,8 @@ The camera, spoken words and haptics need a real iPhone.
 2. Run `scripts/setup-iphone.sh`. It makes the sample clip and `Config/Signing.local.xcconfig`, fills in your team and a bundle ID nobody else uses, and opens the project. Git ignores that file. To do it by hand, copy `Config/Signing.example.xcconfig` instead.
 3. Connect the iPhone, choose it in Xcode and press Run. The first time, the iPhone asks you to switch on Developer Mode and to trust your own developer account in Settings.
 
+If your Mac can't have Xcode 26, GitHub can build the app with it for you. Do the steps above once, push your branch, wait for "iPhone build" to finish, then run `scripts/install-newer.sh`. It needs GitHub's `gh` tool, signed in.
+
 ## Check it
 
 `scripts/check.sh` tests the packages, the app and every screen, and looks for anything private in the release version. The same file runs on GitHub after every push.
