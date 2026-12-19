@@ -2,40 +2,65 @@
 
 Last updated 18 December 2026. Read this first, then PLAN.md and DECISIONS.md.
 
+M0 to M4 are built, and the app is ready to try on a Mac simulator or an iPhone. README.md has the steps. Payments are the exception: the screens and the code exist, but their tests fail, and the owner asked to leave them for now. M5 and M6 haven't been started, also on the owner's instruction.
+
 ## What has been proven
 
-| Check | Where | Result |
+Everything here ran on [GitHub's Macs, run 50439826566](https://github.com/yoyore1/trimai/actions/runs/50439826566), on simulated iPhones.
+
+| Check | Result |
+| --- | --- |
+| `packages`: edit engine (106 tests), and import, sound, rendering and saving (23 tests) | Passed |
+| `release`: nothing private, unfinished or from the sample is in the version people would get | Passed |
+| `app`: library and first cut from a generated video, the coffee revision from start to finish, and its two saved videos opened and inspected | Passed |
+| `screens`: first launch, all four demonstrations, coming back halfway, empty Studio, script and rehearsal, Ask Pip, cuts, Profile | Passed, 7 walkthroughs |
+| `dark`, `small`, `large`: the same screens in dark mode, on an iPhone SE with Reduce Motion, and with large text | Passed, 6 walkthroughs each |
+| `payments`: buying, trials, refunds and minutes | Fails. Set aside, and left out of the runs |
+
+Saved files match the preview frame for frame at every join, and sound stays with the picture.
+
+## The first cut
+
+The first repeat finder got 111 of 600 invented messy shoots right, so it was rebuilt. An invented shoot is a script said with retakes, broken-off lines, muttering, pauses inside lines and second openings. Three sets of 400 were tried for each way of speaking:
+
+| How it was said | Cut exactly right | Something said went missing |
 | --- | --- | --- |
-| Edit engine, 99 tests | Windows PC and GitHub's Mac | Pass |
-| Rendering, export, import and sound, 20 tests | [GitHub's Mac, run 50413042507](https://github.com/yoyore1/trimai/actions/runs/50413042507) | Pass, with one gap described below |
-| Starter app builds and launches on a simulator | Same run | Pass |
-| Release build has no sample footage or private files | Same run | Pass |
+| Careful | 1187 of 1200 | 0 |
+| Hurried | 1097 of 1200 | 3 |
+| Words misheard by the recogniser | 927 of 1200 | 5 |
 
-The render tests use generated clips whose frames show their own numbers. Saved files match the preview at every join.
+The rest mostly kept an extra line. These are invented, not real people, so real footage may do better or worse. `MessyShootTests` runs one set on every push and fails below 97%, 90% and 70%, or when more than 1% of shoots lose something.
 
-**The gap:** `aSpokenTakeBecomesAFirstCut` passes without checking anything, because speech recognition isn't available on GitHub's Mac. How well real speech is heard is unknown.
+A 20-minute video with 3,269 words takes about 7 seconds to work out in a test build on a PC. Listening to it comes on top.
 
-## Written, never compiled
+A computer voice read the coffee script with a broken-off line and a “wait”, and one of GitHub’s Macs listened to it and cut it: 15.2 seconds became 7.6. The broken-off line and the “wait” (heard as “weight”) went, and all four real lines stayed. A computer voice isn’t a person.
 
-Studio, Projects, Create, clip review, script, brief, editor, Ask Pip, export and saved screens, plus the design system and app model in `App/`. They are committed on the PC that wrote them and are not pushed, because the app can't build until the missing screens exist.
+## Not proven
 
-## Missing
+| What | Why |
+| --- | --- |
+| How well real voices are heard and cut | No real recording has been tried |
+| The camera, haptics, heat and long recordings | Simulators don't have them |
+| Signing and installing on an iPhone | Needs the owner's developer team |
+| Purchases | Set aside. See below |
+| The sample video | It's a silent stand-in until the real one is filmed. GitHub's Macs draw a plain one |
 
-`App/RootView.swift` already refers to these eight:
+## Payments, set aside
 
-- `OnboardingFlow()`
-- `OfferScreen(place: .sheet)`
-- `CameraScreen(purpose:)`, using `CameraRecorder`, `LiveListener` and `ScriptFollower`
-- `ProfileScreen()`, `PreferencesScreen()`, `PlanScreen()`, `StorageScreen()`, `HelpScreen()`
+The pretend App Store never loads its product on GitHub's Macs (`SKInternalErrorDomain` 3), so every test that buys something fails. It isn't known whether the fault is in the app, the tests or that simulator. `scripts/check.sh payments` runs them. Builds from Xcode have nothing to sell, so they let every video through and say so in Profile. Release builds need a working plan before they cut anything new.
 
-Also missing: camera, microphone, speech and Photos permission texts in `Config/Info.plist`, the `TrimPlanProductID` key, a StoreKit test file in the scheme, UI tests and the sample setup script.
+## Known limits
 
-## Never tested
-
-A real iPhone, the camera, haptics, real voices, purchases, signing, and how any screen looks next to its design.
+- Minutes are counted on the phone. They don't follow someone to a second iPhone without a server.
+- Pip follows a set of commands. It isn't an AI model.
+- Work pauses when the app leaves the screen.
+- On iOS 26 the first video takes longer, because the iPhone downloads Apple's speech files once.
+- The price and minutes in Git are stand-ins. Real minutes go in `Config/Signing.local.xcconfig`, and the real price comes from App Store Connect.
 
 ## Running the checks
 
+A simulator that has only just started can drop its very first touch. The screen tests try that touch once more and print `FIRST TOUCH LOST` when they had to.
+
 - Engine on Windows: `& .\scripts\test-engine.ps1`
-- On a Mac: `scripts/check.sh packages`, `app` or `release`
-- Every push runs all three on GitHub's Macs. A new push cancels a build that is still running.
+- On a Mac: `scripts/check.sh`, or one part, such as `scripts/check.sh screens`
+- Every push runs all parts except `payments` on GitHub's Macs, which are free while the repository is public. A new push cancels a run that's still going.
