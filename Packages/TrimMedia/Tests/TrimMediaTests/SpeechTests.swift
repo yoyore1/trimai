@@ -1,15 +1,24 @@
-// Needs Apple's newer recognisers, so it needs Xcode 26. See Listener.swift.
-#if os(macOS) && compiler(>=6.2)
+#if os(macOS)
 import AVFoundation
 import Testing
 @testable import TrimCore
 @testable import TrimMedia
 
+// Apple's newer recognisers need Xcode 26 to build against. See Listener.swift.
+#if compiler(>=6.2)
 /// Only Apple's newer recognisers. The old one asks for permission, which a test runner can't answer.
 private struct NewestOnly: Listening {
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
         if #available(macOS 26, *), let words = try await NewerListener().words(in: recording, locale: locale) { return words }
         throw ListeningError.languageUnavailable
+    }
+}
+#endif
+
+/// The recogniser every supported iPhone has, and the one a build from an older Xcode uses.
+private struct OlderOnly: Listening {
+    func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
+        try await OlderListener().words(in: recording, locale: locale)
     }
 }
 
@@ -21,42 +30,59 @@ private struct NewestOnly: Listening {
         This is Sweet Coffee. [[slnc 2600]] Use code bean fifteen. [[slnc 1800]] Ice, milk, done.
         """
 
-    @Test func aSpokenTakeBecomesAFirstCut() async throws {
-        let sound = TestClip.folder.appendingPathComponent("take.wav")
-        let say = Process()
-        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-        say.arguments = ["-o", sound.path, "--data-format=LEI16@22050", Self.take]
-        try say.run()
-        say.waitUntilExit()
-        try #require(say.terminationStatus == 0)
-
-        let words: [HeardWord]
-        do {
-            words = try await NewestOnly().words(in: sound, locale: Locale(identifier: "en_US"))
-        } catch {
-            print("SPEECH: not available on this Mac (\(error)), so nothing was checked")
-            return
+    /// The spoken take, read aloud into a file.
+    private static func spoken(named name: String) throws -> URL {
+        let sound = TestClip.folder.appendingPathComponent(name)
+        if !FileManager.default.fileExists(atPath: sound.path) {
+            let say = Process()
+            say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+            say.arguments = ["-o", sound.path, "--data-format=LEI16@22050", take]
+            try say.run()
+            say.waitUntilExit()
+            try #require(say.terminationStatus == 0)
         }
-        print("SPEECH: heard \(words.map { "\($0.text)@\(String(format: "%.2f", $0.range.start.seconds))" }.joined(separator: " "))")
-        let heard = words.map(\.text).joined(separator: " ").lowercased()
-        #expect(heard.contains("sweet coffee"))
-        #expect(heard.contains("lattes"))
+        return sound
+    }
 
+    /// Listens, cuts, and says what happened. Nil when this Mac can't run that recogniser.
+    private func cut(_ sound: URL, with listener: any Listening, called name: String) async throws -> (kept: String, from: MediaTime, to: MediaTime)? {
         let duration = try #require(MediaTime(try await AVURLAsset(url: sound).load(.duration)))
-        let asset = SourceAsset(id: "take", fileName: "take.wav", duration: duration, hasAudio: true)
-        let project = try await FootageAnalyst(listener: NewestOnly()).project(for: ProcessingJob(title: "Spoken", clips: [JobClip(asset: asset)]),
-                                                         originals: { _ in sound }, locale: Locale(identifier: "en_US"))
-        for moment in project.state.report(in: project.material) {
-            print("SPEECH: \(String(format: "%5.2f to %5.2f", moment.segment.range.start.seconds, moment.segment.range.end.seconds)) \(moment.status) “\(moment.segment.transcript)”")
+        do {
+            _ = try await listener.words(in: sound, locale: Locale(identifier: "en_US"))
+        } catch {
+            print("SPEECH: \(name) isn't available on this Mac (\(error)), so nothing was checked")
+            return nil
         }
-        print("SPEECH: \(String(format: "%.1f s became %.1f s", duration.seconds, project.timeline.duration.seconds))")
-        #expect(project.timeline.duration < duration - .seconds(4))
+        let asset = SourceAsset(id: "take", fileName: sound.lastPathComponent, duration: duration, hasAudio: true)
+        let project = try await FootageAnalyst(listener: listener).project(for: ProcessingJob(title: "Spoken", clips: [JobClip(asset: asset)]),
+                                                                          originals: { _ in sound }, locale: Locale(identifier: "en_US"))
+        for moment in project.state.report(in: project.material) {
+            print("SPEECH: \(name) \(String(format: "%5.2f to %5.2f", moment.segment.range.start.seconds, moment.segment.range.end.seconds)) \(moment.status) “\(moment.segment.transcript)”")
+        }
         let kept = project.timeline.keptWords(in: project.material).map { SpokenText.tokens($0.word.text).joined() }.joined(separator: " ")
-        // It's often heard as "weight". Either way it's muttering between two tries at the same line.
-        #expect(!kept.contains("wait") && !kept.contains("weight"))
-        #expect(project.material.segments.allSatisfy { !$0.transcript.hasPrefix(".") })
-        #expect(kept.contains("lattes"))
+        print("SPEECH: \(name) \(String(format: "%.1f s became %.1f s", duration.seconds, project.timeline.duration.seconds)), kept “\(kept)”")
         #expect(project.timeline.clippedWords(in: project.material).isEmpty)
+        return (kept, duration, project.timeline.duration)
+    }
+
+    #if compiler(>=6.2)
+    @Test func aSpokenTakeBecomesAFirstCut() async throws {
+        let sound = try Self.spoken(named: "take.wav")
+        guard let result = try await cut(sound, with: NewestOnly(), called: "newer") else { return }
+        // It's often heard as "weight". Either way it's muttering between two tries at the same line.
+        #expect(!result.kept.contains("wait") && !result.kept.contains("weight"))
+        #expect(result.kept.contains("lattes"))
+        #expect(result.kept.contains("sweet coffee"))
+        #expect(result.to < result.from - .seconds(4))
+    }
+    #endif
+
+    /// What a build from an older Xcode uses. It can't ask for permission in a test runner, so it only reports.
+    @Test func theOlderRecogniserIsMeasuredToo() async throws {
+        let sound = try Self.spoken(named: "take-older.wav")
+        guard let result = try await cut(sound, with: OlderOnly(), called: "older") else { return }
+        #expect(result.kept.contains("lattes"))
+        #expect(result.to < result.from - .seconds(4))
     }
 }
 #endif

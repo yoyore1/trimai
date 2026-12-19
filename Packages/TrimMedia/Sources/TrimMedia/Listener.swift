@@ -205,7 +205,7 @@ enum WordTiming {
 }
 
 /// The recogniser every supported iPhone has. Short recordings suit it best, so callers pass it one stretch at a time.
-private struct OlderListener {
+struct OlderListener {
     func words(in recording: URL, locale: Locale) async throws -> [HeardWord] {
         guard await SpeechPermission.request() else { throw ListeningError.notAllowed }
         guard let recogniser = LanguageMatch.recogniser(for: locale), recogniser.isAvailable, recogniser.supportsOnDeviceRecognition
