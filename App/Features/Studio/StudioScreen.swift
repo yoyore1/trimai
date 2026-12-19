@@ -12,7 +12,9 @@ struct StudioScreen: View {
                 Hero(height: size.hero)
                 if app.isLoaded {
                     if let next = app.upNext {
-                        SectionTitle(title: next.isFinished ? "Keep creating" : "Up next") { EmptyView() }
+                        SectionTitle(title: next.isFinished ? "Keep creating" : "Up next") {
+                            if case .project(let project) = next { ProjectOptions(project: project) }
+                        }
                         UpNextCard(next: next, height: size.card)
                         recents(without: next.id)
                     } else {
@@ -84,47 +86,52 @@ private struct Hero: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, minHeight: height - 38, alignment: .leading)
             .padding(19).padding(.trailing, 112)
-            .background(alignment: .bottomTrailing) {
-                HeroArt().accessibilityHidden(true)
-            }
+            .background { HeroArt().accessibilityHidden(true) }
             .clipShape(.rect(cornerRadius: 25, style: .continuous))
+            .overlay { pip }
         }
         .buttonStyle(.press)
         .titleSizeLimit()
         .accessibilityHint("Opens Create")
     }
+
+    /// Sits on the card and leans out over the top of it.
+    private var pip: some View {
+        GeometryReader { card in
+            let side = min(card.size.width * 0.41, card.size.height * 1.15)
+            Image("TrimPipCoffee").resizable().scaledToFit().frame(width: side, height: side).rotationEffect(.degrees(5))
+                .shadow(color: Color(hex: 0x873711).opacity(0.1), radius: 4, y: 5)
+                .position(x: card.size.width - side / 2 - 2, y: card.size.height - side / 2 - 2)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
 }
 
 private struct HeroArt: View {
     var body: some View {
-        GeometryReader { space in
-            ZStack(alignment: .bottomTrailing) {
-                LinearGradient(stops: [.init(color: Color(hex: 0xFFE9D0), location: 0), .init(color: Color(hex: 0xFFD8B6), location: 0.6),
-                                       .init(color: Color(hex: 0xFFB27E), location: 1)],
-                               startPoint: UnitPoint(x: 0, y: 0.2), endPoint: UnitPoint(x: 1, y: 0.8))
+        LinearGradient(stops: [.init(color: Color(hex: 0xFFE9D0), location: 0), .init(color: Color(hex: 0xFFD8B6), location: 0.6),
+                               .init(color: Color(hex: 0xFFB27E), location: 1)],
+                       startPoint: UnitPoint(x: 0, y: 0.2), endPoint: UnitPoint(x: 1, y: 0.8))
+            .overlay {
+                // Drawn on a 170 by 130 grid that fills the right half of the card.
                 Canvas { canvas, size in
-                    func curve(_ points: [(Double, Double)], _ width: CGFloat) {
-                        let at = points.map { CGPoint(x: $0.0 * size.width, y: $0.1 * size.height) }
+                    let scale = size.height / 130
+                    canvas.translateBy(x: size.width * 0.73 - 85 * scale, y: 0)
+                    canvas.scaleBy(x: scale, y: scale)
+                    for (start, bend, end) in [((3.0, 130.0), (50.0, 16.0), (166.0, 5.0)), ((28, 130), (70, 33), (175, 31))] {
                         var path = Path()
-                        path.move(to: at[0])
-                        path.addCurve(to: at[3], control1: at[1], control2: at[2])
-                        canvas.stroke(path, with: .color(.white.opacity(0.62)), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                        path.move(to: CGPoint(x: start.0, y: start.1))
+                        path.addQuadCurve(to: CGPoint(x: end.0, y: end.1), control: CGPoint(x: bend.0, y: bend.1))
+                        canvas.stroke(path, with: .color(.white.opacity(0.6)), lineWidth: 1.4)
                     }
-                    curve([(0.42, 1.02), (0.5, 0.78), (0.6, 1.0), (0.66, 0.7)], 3)
-                    curve([(0.5, 0.06), (0.56, 0.22), (0.62, 0.0), (0.7, 0.14)], 3)
-                    for (x, y, radius, colour) in [(0.585, 0.36, 8.0, Color.white), (0.95, 0.16, 6, .white), (0.535, 0.66, 5, Palette.apricot)] {
-                        canvas.fill(Self.sparkle(at: CGPoint(x: x * size.width, y: y * size.height), radius), with: .color(colour))
+                    for (x, y, radius, colour) in [(28.0, 22.0, 12.0, Color.white), (148, 77, 10, .white), (39, 68, 8, Palette.apricot)] {
+                        canvas.fill(Self.sparkle(at: CGPoint(x: x, y: y), radius), with: .color(colour))
                     }
                 }
-                Image("TrimPipCoffee").resizable().scaledToFit()
-                    .frame(width: space.size.width * 0.41).rotationEffect(.degrees(5))
-                    .offset(x: space.size.width * 0.035, y: space.size.height * 0.1)
             }
-            .frame(width: space.size.width, height: space.size.height, alignment: .bottomTrailing)
-        }
     }
 
-    static func sparkle(at centre: CGPoint, _ radius: Double) -> Path {
+    private static func sparkle(at centre: CGPoint, _ radius: Double) -> Path {
         Path { path in
             path.move(to: CGPoint(x: centre.x, y: centre.y - radius))
             for (x, y) in [(radius, 0.0), (0, radius), (-radius, 0), (0, -radius)] {
@@ -298,28 +305,44 @@ struct ProjectCover: View {
     }
 }
 
+/// The same choices as holding a project's cover, for people who don't know to hold it.
+struct ProjectOptions: View {
+    let project: ProjectDocument
+
+    var body: some View {
+        Image(systemName: "ellipsis").font(.system(size: 19, weight: .bold)).foregroundStyle(Palette.text)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+            .modifier(ProjectMenu(project: project, isButton: true))
+            .accessibilityLabel("Project options")
+    }
+}
+
 extension View {
     func projectMenu(_ project: ProjectDocument) -> some View { modifier(ProjectMenu(project: project)) }
 }
 
 private struct ProjectMenu: ViewModifier {
     let project: ProjectDocument
+    var isButton = false
     @Environment(AppModel.self) private var app
     @State private var isRenaming = false
     @State private var title = ""
 
     func body(content: Content) -> some View {
-        content
-            .contextMenu {
-                Button("Rename", systemImage: "pencil") { (title, isRenaming) = (project.title, true) }
-                Button("Duplicate", systemImage: "plus.square.on.square") { app.duplicate(project.id) }
-                if !project.exports.isEmpty { Button("Saved versions", systemImage: "film.stack") { app.sheet = .versions(project.id) } }
-                Button("Delete", systemImage: "trash", role: .destructive) { app.delete(project.id) }
-            }
-            .alert("Rename project", isPresented: $isRenaming) {
-                TextField("Name", text: $title)
-                Button("Save") { app.rename(project.id, to: title) }
-                Button("Cancel", role: .cancel) {}
-            }
+        Group {
+            if isButton { Menu { choices } label: { content } } else { content.contextMenu { choices } }
+        }
+        .alert("Rename project", isPresented: $isRenaming) {
+            TextField("Name", text: $title)
+            Button("Save") { app.rename(project.id, to: title) }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private var choices: some View {
+        Button("Rename", systemImage: "pencil") { (title, isRenaming) = (project.title, true) }
+        Button("Duplicate", systemImage: "plus.square.on.square") { app.duplicate(project.id) }
+        if !project.exports.isEmpty { Button("Saved versions", systemImage: "film.stack") { app.sheet = .versions(project.id) } }
+        Button("Delete", systemImage: "trash", role: .destructive) { app.delete(project.id) }
     }
 }

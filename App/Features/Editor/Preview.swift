@@ -56,12 +56,15 @@ struct MiniPlayer: View {
     }
 }
 
+/// See-through, so it never hides what's in the picture.
 struct PlayMark: View {
     var size: CGFloat = 57
 
     var body: some View {
-        Image(systemName: "play.fill").font(.system(size: size * 0.38)).foregroundStyle(Palette.ink).offset(x: size * 0.03)
-            .frame(width: size, height: size).background(.white.opacity(0.94), in: .circle)
-            .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+        Image(systemName: "play.fill").font(.system(size: size * 0.4)).foregroundStyle(.white).offset(x: size * 0.03)
+            .frame(width: size, height: size)
+            .background(Color(hex: 0x0A0808).opacity(0.34), in: .circle).background(.ultraThinMaterial.opacity(0.6), in: .circle)
+            .overlay { Circle().strokeBorder(.white.opacity(0.4), lineWidth: 1) }
+            .environment(\.colorScheme, .dark)
     }
 }

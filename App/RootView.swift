@@ -83,16 +83,19 @@ private struct Dock: View {
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     var body: some View {
-        HStack(spacing: 6) {
-            tab(.studio, "Studio", "square.stack.fill")
+        HStack(spacing: 0) {
+            tab(.studio, "Studio", "house")
+            Spacer(minLength: 6)
             Button { app.sheet = .create } label: {
                 Image(systemName: "plus").font(.system(size: 25, weight: .semibold)).foregroundStyle(Palette.onApricot)
                     .frame(width: 58, height: 58).background(Palette.apricot, in: .circle)
+                    .shadow(color: Color(hex: 0xE46928).opacity(0.18), radius: 5, y: 4)
             }
             .buttonStyle(.press).accessibilityLabel("Create").accessibilityIdentifier("create")
-            tab(.profile, "Profile", "person.fill")
+            Spacer(minLength: 6)
+            tab(.profile, "Profile", "person")
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 11)
         .frame(height: 72)
         .background {
             Capsule().fill(Palette.card.opacity(isOpaque ? 1 : 0.9))
@@ -109,11 +112,11 @@ private struct Dock: View {
             app.tab = tab
         } label: {
             VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 20, weight: .medium))
+                Image(systemName: app.tab == tab ? symbol + ".fill" : symbol).font(.system(size: 20, weight: .medium)).frame(height: 24)
                 Text(title).trimType(.captionBold)
             }
             .foregroundStyle(app.tab == tab ? Palette.text : Palette.dim)
-            .frame(maxWidth: .infinity, minHeight: 58)
+            .frame(maxWidth: 107, minHeight: 58)
             .background(app.tab == tab ? Palette.well : .clear, in: .capsule)
             .contentShape(Capsule())
         }

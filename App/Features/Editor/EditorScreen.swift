@@ -30,9 +30,10 @@ private struct EditorContent: View {
             bar
             viewer.padding(.horizontal, 12).padding(.top, 4)
             prompt.padding(.top, 10)
-            transport.padding(.horizontal, 20).padding(.top, 8)
-            Filmstrip(editor: editor).padding(.horizontal, 20).padding(.top, 8)
-            tools.padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 4)
+            transport.padding(.horizontal, 15).padding(.top, 6)
+            Filmstrip(editor: editor).padding(.horizontal, 21).padding(.top, 2)
+            Color.white.opacity(0.09).frame(height: 1).padding(.horizontal, 15).padding(.top, 9)
+            tools.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
         }
         .background(Color(hex: 0x18191D).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
@@ -146,7 +147,7 @@ private struct EditorContent: View {
                     Text(isBrief ? briefPrompt(brief) : "Check \(TimeText.count(items.count, "moment"))").trimType(.smallBold)
                     Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
                 }
-                .foregroundStyle(Color(hex: 0xFFE3D1)).padding(.horizontal, 13).frame(minHeight: 42)
+                .foregroundStyle(Color(hex: 0xFFE3D1)).padding(.horizontal, 12).frame(minHeight: 36)
                 .background(Color(hex: 0x35251F), in: .rect(cornerRadius: 15, style: .continuous)).frame(minHeight: 44)
             }
             .buttonStyle(.press).accessibilityIdentifier("review")
@@ -168,10 +169,13 @@ private struct EditorContent: View {
     // MARK: Controls
 
     private var transport: some View {
-        HStack(spacing: 8) {
-            Text("\(TimeText.clock(editor.player.time)) / \(TimeText.clock(editor.player.duration))").trimType(.caption).monospacedDigit()
-                .foregroundStyle(Palette.dim).accessibilityIdentifier("clock")
-            Spacer(minLength: 4)
+        HStack(spacing: 6) {
+            CircleButton(symbol: editor.player.isPlaying ? "pause.fill" : "play.fill", label: editor.player.isPlaying ? "Pause" : "Play", look: .plain, size: 38) {
+                editor.player.toggle()
+            }
+            (Text(TimeText.clock(editor.player.time)).foregroundStyle(.white) + Text(" / \(TimeText.clock(editor.player.duration))").foregroundStyle(Palette.dim))
+                .trimType(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("clock")
+            Spacer(minLength: 2)
             CompareButton(editor: editor)
             Button { editor.compare(false) } label: { Pill(text: "Pip’s cut", isOn: !editor.isComparing) }
                 .buttonStyle(.press).accessibilityAddTraits(editor.isComparing ? [] : .isSelected)
@@ -212,13 +216,18 @@ extension SourceMaterial {
 
 private struct Pill: View {
     let text: String
+    var symbol: String?
     let isOn: Bool
 
     var body: some View {
-        Text(text).trimType(.captionBold).foregroundStyle(isOn ? Color(hex: 0x18191D) : .white)
-            .padding(.horizontal, 13).frame(minHeight: 34)
-            .background(isOn ? Palette.brightMint : Color.white.opacity(0.1), in: .capsule)
-            .frame(minHeight: 44).contentShape(Rectangle())
+        HStack(spacing: 6) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 13, weight: .semibold)) }
+            Text(text).trimType(.captionBold).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(isOn ? Color(hex: 0x18191D) : .white)
+        .padding(.horizontal, 10).frame(minHeight: 34)
+        .background(isOn ? Palette.brightMint : Color.white.opacity(0.1), in: .rect(cornerRadius: 12, style: .continuous))
+        .frame(minHeight: 44).contentShape(Rectangle())
     }
 }
 
@@ -229,7 +238,7 @@ private struct CompareButton: View {
     @State private var isHolding = false
 
     var body: some View {
-        Pill(text: editor.isComparing ? "Original" : "Compare", isOn: editor.isComparing)
+        Pill(text: editor.isComparing ? "Original" : "Compare", symbol: "eye", isOn: editor.isComparing)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in

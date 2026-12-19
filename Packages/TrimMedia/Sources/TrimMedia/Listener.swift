@@ -65,8 +65,8 @@ public struct DeviceListener: Listening {
     public static func languages() async -> [Locale] {
         var found = SFSpeechRecognizer.supportedLocales().filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition ?? false }
         if #available(iOS 26, macOS 26, *) {
-            if SpeechTranscriber.isAvailable { found += await SpeechTranscriber.supportedLocales }
-            found += await DictationTranscriber.supportedLocales
+            if SpeechTranscriber.isAvailable { found.formUnion(await SpeechTranscriber.supportedLocales) }
+            found.formUnion(await DictationTranscriber.supportedLocales)
         }
         var seen: Set<String> = []
         return found.filter { seen.insert($0.identifier(.bcp47)).inserted }.sorted { $0.identifier < $1.identifier }

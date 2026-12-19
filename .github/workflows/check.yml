@@ -9,15 +9,16 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
+  # About three minutes. Anything that doesn't compile shows up here first.
+  quick:
     strategy:
       fail-fast: false
       matrix:
-        part: [packages, release, app, screens, dark, small, large]
+        part: [packages, release]
     name: ${{ matrix.part }}
     runs-on: macos-26
-    timeout-minutes: 45
-    steps:
+    timeout-minutes: 30
+    steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -31,3 +32,14 @@ jobs:
             CheckResults/Screenshots
             CheckResults/Videos
           retention-days: 7
+  # Simulated iPhones, side by side.
+  phones:
+    needs: quick
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [app, screens, dark, small, large]
+    name: ${{ matrix.part }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps: *steps

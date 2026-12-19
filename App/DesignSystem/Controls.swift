@@ -289,11 +289,12 @@ struct Notice: View {
 
     var body: some View {
         Label { Text(text).trimType(.small).frame(maxWidth: .infinity, alignment: .leading) } icon: {
-            Image(systemName: tone == .warning ? "exclamationmark.circle.fill" : "info.circle.fill")
+            Image(systemName: tone == .warning ? "exclamationmark.circle.fill" : "info.circle.fill").accessibilityHidden(true)
         }
         .foregroundStyle(tone == .warning ? Palette.onPeach : Palette.onMint)
         .padding(12)
         .background(tone == .warning ? Palette.peach : Palette.mint, in: .rect(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -368,7 +369,7 @@ struct SectionTitle<Trailing: View>: View {
             Spacer(minLength: 8)
             trailing
         }
-        .frame(minHeight: 48).padding(.top, 6)
+        .frame(minHeight: 56).padding(.top, 6)
     }
 }
 
