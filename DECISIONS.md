@@ -8,7 +8,7 @@
 - A saved version refuses edits. Changing it starts the next version, and the saved file stays as it was.
 - Suggestions written for an older revision are refused.
 - Quiet stretches are cut only when the picture is still and there is no sound. Without that evidence they stay.
-- The start is the exception. A video opens one second before its first line, even when the picture moves, because that's nearly always the phone being put down. Real sound and moments marked "Keep this" still stay. The owner chose this on 19 December 2026. A silent product shot at the very start goes too, and can be put back in Cuts.
+- The start is the exception. A video opens a third of a second before its first line, even when the picture moves, because that's nearly always the phone being put down. Real sound and moments marked "Keep this" still stay. The owner chose this on 19 December 2026, after seeing a full second. A silent product shot at the very start goes too, and can be put back in Cuts.
 - Different numbers, or an added "not", never count as a retake of the same line.
 - A line filmed later as a pickup lands at the end of the cut, where it can be moved.
 - Losing something that was said is worse than leaving an extra line in. When two lines might be different, both stay.
@@ -80,6 +80,7 @@
 
 - The older recogniser hears one stretch of talking at a time, and only its settled answers become words. Its guesses carry times that mean nothing, and after a pause it can forget what came before. Apple's forums describe both: [times](https://developer.apple.com/forums/thread/785389), [forgetting](https://developer.apple.com/forums/thread/731761).
 - Words it forgot without settling are kept and placed where the sound is. Words with no sound to belong to are left out.
+- Sound has the last word on where a word starts and ends. The recogniser can let the word before a pause run on for half a second, so a clear silence of 0.15 seconds or more inside a word's times is given back to the pause. A word too soft to hear keeps its times.
 - When word times can't be true, the clip is cut on its silences alone. A wrong transcript must never chop up a clip.
 - Test builds keep notes about the last clip they read or saved, and can copy them as a report. The notes hold what was said, so they stay on the phone until the tester copies them, and release builds keep none.
 

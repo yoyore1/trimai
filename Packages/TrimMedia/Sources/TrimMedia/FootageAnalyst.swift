@@ -58,7 +58,7 @@ public struct FootageAnalyst: Sendable {
             return ClipEvidence(asset: clip.asset, selection: clip.selection, words: nil, loudness: loudness, marks: clip.marks)
         }
         await onStage(.watching)
-        let gaps = FirstCutBuilder.gapsWorthWatching(words: words, selection: clip.selection)
+        let gaps = FirstCutBuilder.gapsWorthWatching(words: words, selection: clip.selection, loudness: loudness)
         let motion = await MotionReader.samples(from: url, gaps: gaps, talking: Self.talking(words))
         return ClipEvidence(asset: clip.asset, selection: clip.selection, words: words, loudness: loudness, motion: motion,
                             marks: clip.marks)

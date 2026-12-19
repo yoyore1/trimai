@@ -7,6 +7,8 @@ import Testing
     private func firstCut(_ take: Take, motion: [MotionSample] = [], loudness: LoudnessTrack? = nil, marks: [MediaTime] = []) throws -> FirstCut {
         try FirstCutBuilder.build([take.evidence(motion: motion, loudness: loudness, marks: marks)])
     }
+    /// The quiet the owner asked for before the first word.
+    private let third = MediaTime.milliseconds(333)
     private func start(_ cut: FirstCut) -> MediaTime? { cut.timeline.clips.first?.source.start }
     private func openings(_ cut: FirstCut) -> TakeGroup? { cut.material.takeGroup(TakeGroup.opening) }
 
@@ -21,7 +23,7 @@ import Testing
         take.say("This week we are going to be testing this blanket. It is so soft.", then: 600)
         let cut = try firstCut(take)
         #expect(cut.heard == "Hi everyone, how are you? This week we are going to be testing this blanket. It is so soft.")
-        #expect(start(cut) == second.start - .seconds(1))
+        #expect(start(cut) == second.start - third)
     }
 
     @Test func aWordBrokenOffInTheMiddleOfAVideoIsTheSameLineToo() throws {
@@ -51,7 +53,7 @@ import Testing
         take.say("We are making soup.", then: 600)
         let cut = try firstCut(take)
         #expect(cut.heard == "Hey guys, welcome to my kitchen. We are making soup.")
-        #expect(start(cut) == second.start - .seconds(1))
+        #expect(start(cut) == second.start - third)
 
         // Nothing is lost: the first try is another opening, and the creator is asked to look.
         let opening = try #require(openings(cut))
@@ -105,16 +107,16 @@ import Testing
 
     // MARK: The quiet before the first line
 
-    @Test func aMovingStartIsTrimmedToOneSecond() throws {
+    @Test func aMovingStartIsTrimmedToAThirdOfASecond() throws {
         var take = Take(startsAt: 4300)
         let line = take.say("This is my garden.", then: 600)
         let cut = try firstCut(take, motion: [busy(MediaRange(start: .zero, end: line.start))])
-        #expect(start(cut) == line.start - .seconds(1))
+        #expect(start(cut) == line.start - third)
         #expect(cut.state.edits.values.contains { $0.choice == .removed && $0.reason == .deadAir })
     }
 
     @Test func aShortStartStaysWhole() throws {
-        var take = Take(startsAt: 700)
+        var take = Take(startsAt: 300)
         take.say("This is my garden.", then: 600)
         #expect(start(try firstCut(take)) == .zero)
     }
@@ -137,11 +139,11 @@ import Testing
         #expect(start(try firstCut(take, loudness: loudness)) == .zero)
     }
 
-    @Test func aStartWithoutWordsIsTrimmedToOneSecondToo() throws {
+    @Test func aStartWithoutWordsIsTrimmedToo() throws {
         let loudness = LoudnessTrack(step: .milliseconds(20), decibels: (0..<400).map { $0 < 200 ? -60 : -15 })
         let asset = SourceAsset(id: "clip", fileName: "clip.mov", duration: .seconds(8), hasAudio: true)
         let cut = try FirstCutBuilder.build([ClipEvidence(asset: asset, words: nil, loudness: loudness)])
-        #expect(start(cut) == .seconds(3))
+        #expect(start(cut) == .seconds(4) - third)
     }
 
     /// A quiet moment between two lines still needs a reason to go.

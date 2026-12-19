@@ -80,7 +80,7 @@ public struct CutTuning: Sendable {
     public var tail = MediaTime.milliseconds(140)
     public var longestTail = MediaTime.milliseconds(320)
     /// The quiet left before a video's first line. Zero treats the start like any other gap.
-    public var openingLead = MediaTime.seconds(1)
+    public var openingLead = MediaTime.milliseconds(333)
     public var uncertainWord = 0.35
     public init() {}
 }
@@ -104,11 +104,11 @@ public enum FirstCutBuilder {
     }
 
     /// The stretches where the picture decides between a dead pause and a product shot. Only these need watching.
-    public static func gapsWorthWatching(words: [HeardWord], selection: MediaRange,
+    public static func gapsWorthWatching(words: [HeardWord], selection: MediaRange, loudness: LoudnessTrack? = nil,
                                          tuning: CutTuning = CutTuning()) -> [MediaRange] {
         var cursor = selection.start
         var gaps: [MediaRange] = []
-        for word in tidy(words, in: selection) {
+        for word in fitting(tidy(words, in: selection), to: loudness) {
             gaps.append(MediaRange(start: cursor, end: word.range.start))
             cursor = word.range.end
         }
@@ -179,7 +179,7 @@ public enum FirstCutBuilder {
 
         // Times that can't be true are worse than no words at all: cutting on them chops the clip into pieces.
         let heard = clip.words.flatMap { $0.hasBelievableTiming ? $0 : nil }
-        let words = tidy(heard ?? [], in: clip.selection)
+        let words = fitting(tidy(heard ?? [], in: clip.selection), to: clip.loudness)
         if words.isEmpty {
             if heard == nil, let loudness = clip.loudness {
                 for (range, isQuiet) in quietStretches(loudness, in: clip.selection, atLeast: tuning.silenceWithoutWords,
@@ -239,6 +239,12 @@ public enum FirstCutBuilder {
             cursor = end
             return HeardWord(text: text, range: MediaRange(start: start, end: end), confidence: word.confidence)
         }
+    }
+
+    /// Recognisers can let the last word before a pause run on into the silence, which hides most of the pause.
+    private static func fitting(_ words: [HeardWord], to loudness: LoudnessTrack?) -> [HeardWord] {
+        let sound = SoundLevels(loudness, words: words)
+        return words.map { HeardWord(text: $0.text, range: sound.heard(in: $0.range), confidence: $0.confidence) }
     }
 
     /// A full stop can arrive as a word of its own, timed with the next line. It belongs to the word before it.
@@ -420,7 +426,7 @@ extension MediaTime {
     var half: MediaTime { MediaTime(value: value, timescale: timescale * 2) }
 }
 
-/// Separates talking from the room. Loudness only ever protects more of a word. It never shortens one.
+/// Separates talking from the room. Loudness protects the edges of a word. It only shortens one that claims a clear silence.
 private struct SoundLevels {
     private let track: LoudnessTrack?
     private let quiet: Float
@@ -444,6 +450,31 @@ private struct SoundLevels {
     func isQuiet(_ range: MediaRange) -> Bool {
         guard isReliable, let track else { return false }
         return track.values(in: range).allSatisfy { $0 <= quiet }
+    }
+
+    /// Where a word is really said, when the times it came with take in a silence. A word too soft to hear keeps its times.
+    func heard(in range: MediaRange) -> MediaRange {
+        guard isReliable, let track else { return range }
+        let step = track.step.seconds, values = track.values(in: range)
+        var runs: [Range<Int>] = []
+        for index in values.indices where values[index] > quiet {
+            if let last = runs.last, last.upperBound == index { runs[runs.count - 1] = last.lowerBound..<(index + 1) } else { runs.append(index..<(index + 1)) }
+        }
+        // A click in the middle of a silence isn't part of the word.
+        let isolated = 0.1, click = 0.04
+        runs = runs.enumerated().filter { position, run in
+            guard Double(run.count) * step <= click + 0.001, run.lowerBound > values.startIndex, run.upperBound < values.endIndex else { return true }
+            let before = position > 0 ? run.lowerBound - runs[position - 1].upperBound : run.lowerBound - values.startIndex
+            let after = position + 1 < runs.count ? runs[position + 1].lowerBound - run.upperBound : values.endIndex - run.upperBound
+            return Double(min(before, after)) * step < isolated
+        }.map(\.element)
+        guard let first = runs.first, let last = runs.last else { return range }
+        // The softest part of a sound is too quiet to see, so a little is left around it. Shorter silences belong to the word.
+        let margin = MediaTime.milliseconds(60), silence = MediaTime.milliseconds(150)
+        let begins = MediaTime(rounding: Double(first.lowerBound) * step), ends = MediaTime(rounding: Double(last.upperBound) * step)
+        let start = begins - range.start >= silence ? begins - margin : range.start
+        let end = range.end - ends >= silence ? ends + margin : range.end
+        return end > start ? MediaRange(start: start, end: end) : range
     }
 
     /// The share of a stretch with clear sound in it.

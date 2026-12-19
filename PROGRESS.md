@@ -21,13 +21,15 @@ The owner cut a video on a real iPhone, from a build made with Xcode 16.2. The c
 **The second cut, same day.** The new listening ran on the iPhone: 25 seconds became 17, the words and their times were right, and the owner was happy with the middle and the end. The start was wrong in two ways, and both are fixed:
 
 - The first try and the restart both stayed. The first try stopped halfway through a word, and the phone heard another word that starts the same way, so it looked like a different line. A broken-off word now counts as the same one, and a second "hey guys" after a pause counts as starting over.
-- Four quiet seconds stayed because the phone was moving. The cut now opens one second before the first line it keeps.
+- Four quiet seconds stayed because the phone was moving. The cut now opens shortly before the first line it keeps: one second at first, then a third of a second at the owner's request.
 
-**Proven.** The words the iPhone heard, run through the new rules on a Mac, give the cut the owner asked for. 144 engine tests and 23 `TrimMedia` tests pass, and 2,400 invented shoots score exactly as before.
+**The third cut, same day, another video.** The owner confirmed that the start, the repeated line and the ending are right. One pause of about 1.1 seconds in the middle was only shortened to 0.8. The recogniser had let the word before it run on into the silence, and the app believed it. Sound now decides where a word ends, so about 0.4 seconds of a pause like that stays.
 
-**Not proven.** The new start hasn't been seen on the iPhone yet. Why the first save failed is still unknown: the report had no save in it.
+**Proven.** The words the iPhone heard, run through the new rules on a Mac, give the cut the owner asked for. 150 engine tests and 23 `TrimMedia` tests pass, and 2,400 invented shoots score exactly as before.
 
-**Next, on the iPhone.** Add the same video as a new project, because an old project keeps its old cut. Look at the start, then save it and copy the test report. Still to write: tests in `TrimMedia` for the older recogniser's path.
+**Not proven.** The shorter pause and the shorter start haven't been seen on the iPhone yet. Why the first save failed is still unknown: the report had no save in it.
+
+**Next, on the iPhone.** Add the same video as a new project, because an old project keeps its old cut. Look at the pauses, then save it and copy the test report. Still to write: tests in `TrimMedia` for the older recogniser's path.
 
 ## What has been proven
 
