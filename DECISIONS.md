@@ -10,7 +10,11 @@
 - Quiet stretches are cut only when the picture is still and there is no sound. Without that evidence they stay.
 - Different numbers, or an added "not", never count as a retake of the same line.
 - A line filmed later as a pickup lands at the end of the cut, where it can be moved.
-- The cutting thresholds are starting points. They need calibrating on real footage.
+- Losing something that was said is worse than leaving an extra line in. When two lines might be different, both stay.
+- The last complete try at a line wins. A broken-off later try never replaces a finished earlier one.
+- A take said with pauses in it is shown, swapped, moved and explained as one line.
+- Muttering such as "wait" goes only when the line before it is said again afterwards. The same words in an ordinary sentence stay.
+- The cutting thresholds are starting points. They were tuned on invented shoots and need calibrating on real footage.
 
 ## Brief
 
@@ -48,6 +52,7 @@
 - The same footage is counted once, however often it's imported, retried or edited. Failed work gives its minutes back.
 - Minutes are counted on the phone. Keeping them in step between two phones needs a server.
 - Test builds without a product to sell let footage through and say so in Profile. Release builds never do.
+- Payments are set aside for now, at the owner's request. Their tests have their own check, which nothing else runs, and Xcode doesn't use the pretend store unless it's switched on. That way unfinished payments can't get in the way of trying real videos.
 
 ## First run
 
@@ -62,7 +67,8 @@
 
 ## Design
 
-- Where the references disagree, a restored line survives a hook swap, as the written brief says.
+- Where the references disagree, a restored line survives a hook swap, as the written brief says. So do the titles of the four demonstrations.
+- Review cuts lists every moment with its picture, where the prototype shows four fixed rows. Anything Pip left out has to be findable.
 
 ## Public repository
 

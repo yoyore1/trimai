@@ -23,7 +23,7 @@ struct ProofScreen: View {
                         Text(words.detail).trimType(.body).foregroundStyle(Palette.dim).lineSpacing(2)
                     }
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 8).padding(.bottom, 14)
-                    picture(project).frame(height: min(max(height * 0.5, 200), 330))
+                    picture(project).frame(height: min(max(height - 292, 170), 330))
                         .overlay(alignment: .bottom) { status(words.status, words.helper, project).padding(.bottom, 12).allowsHitTesting(false) }
                         .padding(.bottom, 10)
                     strip(project).frame(height: 50).padding(.bottom, 13)
@@ -54,11 +54,11 @@ struct ProofScreen: View {
         let isIn = focus(in: project)?.isInCut ?? false
         switch pain {
         case .deadAir:
-            return ("Cut the pauses. Keep the pour.", "Pip cut the false start. You decide if the quiet pour stays.", isIn ? "Pour protected" : "Pour removed", "TrimPipFace")
+            return ("Cut the pauses.\nKeep the pour.", "Pip cut the false start. You decide if the quiet pour stays.", isIn ? "Pour protected" : "Pour removed", "TrimPipFace")
         case .bestTake:
             return ("One shoot. Two openings.", "Choose how the same video starts. You can change it again in the editor.", "Hook \(project.hook?.number ?? 1)", "TrimPipFace")
         case .lines:
-            return ("Stay on script. Keep rolling.", "Tap through a few lines with Cue. The words stay by the camera as you rehearse.", "Line \(line + 1) of \(spoken(project).count)", "TrimCue")
+            return ("Stay on script.\nKeep rolling.", "Tap through a few lines with Cue. The words stay by the camera as you rehearse.", "Line \(line + 1) of \(spoken(project).count)", "TrimCue")
         case .brief:
             let results = project.briefResults
             return ("Catch it before your client does.", "The second take left out \(code(project)). Scout found it in take one. Try putting it back.",

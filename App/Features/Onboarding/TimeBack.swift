@@ -221,10 +221,12 @@ struct SavingsScreen: View {
         IntroPage(place: .story(2)) { height in
             VStack(spacing: 0) {
                 if estimate.hasSaving {
-                    IntroTitle(Text("What if you saved \(Text(TimeText.big(minutes: Double(estimate.minutesSaved))).foregroundStyle(Palette.action)) per edit?"), size: 33)
+                    // The number and its unit stay on one line.
+                    let saved = TimeText.big(minutes: Double(estimate.minutesSaved)).replacingOccurrences(of: " ", with: "\u{00A0}")
+                    IntroTitle(Text("What if you saved \(Text(saved).foregroundStyle(Palette.action)) per edit?"), size: 33)
                         .padding(.top, 16)
                     Spacer(minLength: 8)
-                    Journey(place: place, estimate: estimate, select: { select($0) }, stop: stop, chartHeight: min(height * 0.5, 280))
+                    Journey(place: place, estimate: estimate, select: { select($0) }, stop: stop, chartHeight: max(min(height - 275, height * 0.5, 280), 130))
                 } else {
                     IntroTitle(Text("Your time is yours."), detail: "You set no time back, so there’s nothing to add up. Change it whenever you like.").padding(.top, 60)
                     Image("TrimPipDirector").resizable().scaledToFit().frame(maxHeight: 220).padding(.top, 24).accessibilityHidden(true)
@@ -435,7 +437,7 @@ private struct YearScene: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            scene.aspectRatio(1.07, contentMode: .fit).frame(maxHeight: max(height * 0.56, 190)).accessibilityHidden(true)
+            scene.aspectRatio(1.07, contentMode: .fit).frame(maxHeight: max(min(height * 0.56, height - 235), 170)).accessibilityHidden(true)
             VStack(spacing: 11) {
                 Text(TimeText.fullDays(minutes: estimate.savedPerYear) ?? "Time for you").trimType(.screen, size: 32).foregroundStyle(Palette.text)
                     .minimumScaleFactor(0.75).titleSizeLimit().accessibilityIdentifier("year-total")

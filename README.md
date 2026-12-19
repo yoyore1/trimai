@@ -10,14 +10,14 @@ You need a Mac with Xcode 26 or newer.
 2. Run `scripts/setup-sample.sh`. It puts the sample clip in place, or draws a plain stand-in without that folder.
 3. Open `TrimAI.xcodeproj`, choose an iPhone simulator and press Run. The introduction plays first, and the sample project is waiting in Studio after it.
 
-Purchases use a pretend App Store, so nothing is charged.
+There's nothing to buy in a build you run yourself, so plan checks are off and every video goes through. Profile says so too. To try the plan screens against a pretend App Store, choose `TestStore/Plan.storekit` in Xcode under Product, Scheme, Edit Scheme, Run, Options. Nothing is ever charged there.
 
 ### On your own iPhone
 
 The camera, spoken words and haptics need a real iPhone.
 
 1. Copy `Config/Signing.example.xcconfig` to `Config/Signing.local.xcconfig`, then fill in a bundle ID and your team ID.
-2. Connect the iPhone, choose it in Xcode and press Run.
+2. Connect the iPhone, choose it in Xcode and press Run. The first time, the iPhone asks you to switch on Developer Mode and to trust your own developer account in Settings.
 
 ## Check it
 
