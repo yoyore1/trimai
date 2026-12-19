@@ -247,7 +247,7 @@ struct RevealScreen: View {
     private var explanation: some View {
         HStack(spacing: 6) {
             GlassButton(symbol: player.isPlaying || isCutting ? "pause.fill" : isOver ? "arrow.counterclockwise" : "play.fill",
-                        label: player.isPlaying ? "Pause demonstration" : isOver ? "Replay demonstration" : "Play demonstration", action: toggle)
+                        label: player.isPlaying || isCutting ? "Pause demonstration" : isOver ? "Replay demonstration" : "Play demonstration", action: toggle)
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Image("TrimPipDirector").resizable().scaledToFit().frame(width: 44, height: 50)

@@ -20,10 +20,15 @@ final class FirstRunTests: XCTestCase {
         phone.find("reveal-next")
         phone.settle(1.2)
         phone.snap("reveal, raw take")
-        // It cuts by itself after a few seconds. Pausing first means the button can't change while it's being pressed.
+        // It cuts by itself after a few seconds, so by now it may be showing the raw take, cutting, or playing the cut.
+        // Pausing first means the button can't change while it's being pressed.
         let pause = phone.app.buttons["Pause demonstration"]
         if pause.exists { pause.tap() }
-        if phone["reveal-next"].label == "See the cut" { phone.tap("reveal-next") } else { phone.tap(button: "Play demonstration") }
+        if phone["reveal-next"].label == "See the cut" {
+            phone.tap("reveal-next")
+        } else if phone.app.buttons["Play demonstration"].waitForExistence(timeout: 3) {
+            phone.tap(button: "Play demonstration")
+        }
         phone.settle(4)
         phone.snap("reveal, Pip’s cut")
         phone.expect("reveal-status", says: "Your 13-second cut is ready", within: 60)
