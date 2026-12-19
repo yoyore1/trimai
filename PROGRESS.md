@@ -16,11 +16,11 @@ The owner cut a video on a real iPhone, from a build made with Xcode 16.2. The c
 - Words whose times can't be true are thrown out. The clip is then cut on its silences alone, and the app says so.
 - A test build has "Copy test report" in a project's menu: what the phone heard, what was cut, and what the last save measured. A failed save also names the check it failed. Neither is in the version people would get.
 
-**Proven.** The engine half: 130 tests on a PC, including the exact failure.
+**Proven.** The engine half: 130 tests, including the exact failure. The iPhone half now builds with Xcode 16.2, its 23 `TrimMedia` tests pass on a Mac, and the app installs and opens on a real iPhone. No code had to change. An Xcode error, "no member `hasBelievableTiming`", didn't come back in a clean build or in a fresh build in Xcode's own folder, so it was most likely Xcode not noticing the new file `Hearing.swift`.
 
-**Not proven.** None of the iPhone half had been compiled when it was pushed, and none of it has run on an iPhone. Why the save failed is still unknown. The report will say.
+**Not proven.** No video has been cut on an iPhone with the new listening yet. Why the save failed is still unknown. The report will say.
 
-**Next, on a Mac.** Pull, build to the iPhone, add the same video again, and copy the test report from the project's menu. Fix what the build and the report show. Still to write: tests in `TrimMedia` for the older recogniser's path.
+**Next, on the iPhone.** Add the same video again, and copy the test report from the project's menu. Fix what the report shows. Still to write: tests in `TrimMedia` for the older recogniser's path.
 
 ## What has been proven
 
@@ -59,7 +59,6 @@ A computer voice read the coffee script with a broken-off line and a “wait”,
 | --- | --- |
 | How well real voices are heard and cut | No real recording has been tried |
 | The camera, haptics, heat and long recordings | Simulators don't have them |
-| Signing and installing on an iPhone | Needs the owner's developer team |
 | Purchases | Set aside. See below |
 | The sample video | It's a silent stand-in until the real one is filmed. GitHub's Macs draw a plain one |
 
