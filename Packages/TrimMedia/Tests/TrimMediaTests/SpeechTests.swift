@@ -35,15 +35,18 @@ private struct OlderOnly: Listening {
         """
 
     /// The spoken take, read aloud into a file.
-    private static func spoken(named name: String) throws -> URL {
+    private static func spoken(named name: String) async throws -> URL {
         let sound = TestClip.folder.appendingPathComponent(name)
         if !FileManager.default.fileExists(atPath: sound.path) {
             let say = Process()
             say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
             say.arguments = ["-o", sound.path, "--data-format=LEI16@22050", take]
             try say.run()
-            say.waitUntilExit()
-            try #require(say.terminationStatus == 0)
+            // A Mac whose sound system is stuck never finishes this.
+            let end = Date().addingTimeInterval(90)
+            while say.isRunning, Date() < end { try await Task.sleep(for: .milliseconds(50)) }
+            if say.isRunning { say.terminate() }
+            try #require(!say.isRunning && say.terminationStatus == 0, "This Mac couldn't read the test sentence aloud")
         }
         return sound
     }
@@ -73,7 +76,7 @@ private struct OlderOnly: Listening {
 
     #if compiler(>=6.2)
     @Test func aSpokenTakeBecomesAFirstCut() async throws {
-        let sound = try Self.spoken(named: "take.wav")
+        let sound = try await Self.spoken(named: "take.wav")
         guard let result = try await cut(sound, with: NewestOnly(), called: "newer") else { return }
         // It's often heard as "weight". Either way it's muttering between two tries at the same line.
         #expect(!result.kept.contains("wait") && !result.kept.contains("weight"))
@@ -85,7 +88,7 @@ private struct OlderOnly: Listening {
 
     /// What a build from an older Xcode uses. On a Mac where nobody has allowed speech recognition, it says so and stops.
     @Test func theOlderRecogniserIsMeasuredToo() async throws {
-        let sound = try Self.spoken(named: "take-older.wav")
+        let sound = try await Self.spoken(named: "take-older.wav")
         guard let result = try await cut(sound, with: OlderOnly(), called: "older") else { return }
         #expect(result.kept.contains("lattes"))
         #expect(result.to < result.from - .seconds(4))

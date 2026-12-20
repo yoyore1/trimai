@@ -40,6 +40,27 @@ import UniformTypeIdentifiers
         #expect(levels[Int((onset - 0.08) * 50)] < -35 && levels[Int((onset + 0.1) * 50)] > -30)
     }
 
+    /// Read out of the video itself, about one in twenty of these had a short silence in it.
+    @Test func fasterSoundHasNoHoles() async throws {
+        let (normal, clip) = try await coffee()
+        func cut(_ speed: Int) async throws -> RenderedCut {
+            var project = normal
+            if speed != 100 { try project.apply([.setSpeed(speed)], summary: "Speed") }
+            return try await CutRenderer.render(RenderPlan(project: project) { _ in clip })
+        }
+        func files(_ cut: RenderedCut) async throws -> Set<String> {
+            let tracks = try await cut.asset.loadTracks(withMediaType: .audio)
+            return Set(tracks.compactMap { $0 as? AVCompositionTrack }.flatMap(\.segments).compactMap { $0.sourceURL?.pathExtension })
+        }
+        #expect(try await files(cut(200)) == ["caf"])
+        #expect(try await !files(cut(100)).contains("caf"))
+        for round in 0..<12 {
+            let levels = try await RenderTests.loudness(cut(200), stepMs: 20)
+            // The first tone plays from 0.25 to 1.25.
+            #expect(levels[15..<60].allSatisfy { $0 > -30 }, "round \(round)")
+        }
+    }
+
     /// Talking faster shouldn't make a voice higher. The tone is 880 Hz, so it crosses zero 1,760 times a second.
     @Test func speedKeepsTheVoicesPitch() async throws {
         let clip = try await TestClip.make(seconds: 6, tones: [0...6])

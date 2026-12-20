@@ -69,7 +69,10 @@ public enum CutRenderer {
         else { throw RenderError.nothingToRender }
 
         var sources: [URL: Source] = [:]
-        for piece in plan.pieces where sources[piece.url] == nil { sources[piece.url] = try await Source(piece.url, sound: plan.sound) }
+        let hurried = Set(plan.pieces.filter { $0.speed > 100 }.map(\.url))
+        for piece in plan.pieces where sources[piece.url] == nil {
+            sources[piece.url] = try await Source(piece.url, sound: plan.sound, isHurried: hurried.contains(piece.url))
+        }
         var covers: [URL: Source] = [:]
         var photos: [FramePainter.Photo] = []
         for cutaway in plan.cutaways {
@@ -300,7 +303,9 @@ public enum CutRenderer {
         /// Keeps the file with the new sound open while its track is used.
         private let cleaned: AVURLAsset?
 
-        init(_ url: URL, sound: SoundSettings) async throws {
+        /// `isHurried` says the clip plays faster somewhere. Reading sound out of a video at double speed sometimes comes too late, and
+        /// Apple's mixer then leaves a short silence. A file with nothing but the sound is always read in time.
+        init(_ url: URL, sound: SoundSettings, isHurried: Bool = false) async throws {
             guard FileManager.default.fileExists(atPath: url.path) else { throw RenderError.missingFootage(url.lastPathComponent) }
             asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let video = try await asset.loadTracks(withMediaType: .video).first else {
@@ -312,8 +317,15 @@ public enum CutRenderer {
             let turned = CGRect(origin: .zero, size: size).applying(transform)
             uprightSize = CGSize(width: abs(turned.width), height: abs(turned.height))
             let filmed = try await asset.loadTracks(withMediaType: .audio).first
-            if sound.isClean || sound.volume > 100, filmed != nil,
-               let file = try await VoiceCleaner.file(for: url, isClean: sound.isClean, boost: max(sound.volume, 100)) {
+            var file: URL?
+            if filmed != nil, sound.isClean || sound.volume > 100 {
+                file = try await VoiceCleaner.file(for: url, isClean: sound.isClean, boost: max(sound.volume, 100))
+            } else if filmed != nil, isHurried {
+                // Without room for the file, the video still plays the way it did.
+                file = try? await VoiceCleaner.file(for: url, isClean: false)
+                try Task.checkCancellation()
+            }
+            if let file {
                 let cleaned = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
                 self.cleaned = cleaned
                 audio = try await cleaned.loadTracks(withMediaType: .audio).first
