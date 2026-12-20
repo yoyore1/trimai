@@ -246,17 +246,17 @@ struct SavingsScreen: View {
         .sheet(isPresented: $isAdjusting) { EstimateSheet() }
     }
 
-    /// Pip walks the line once: each stop takes about half a second, then a rest.
+    /// Pip walks the line once, slowly enough to see his face change, with a short rest at each stop.
     private func start() {
         tour?.cancel()
         guard allowsMotion else { (place, stop) = (3, 3); return }
         (place, stop) = (0, 1)
         tour = Task {
             for next in 1...3 {
-                try? await Task.sleep(for: .seconds(next == 1 ? 0.15 : 0.867))
+                try? await Task.sleep(for: .seconds(next == 1 ? 0.5 : 1.25))
                 guard !Task.isCancelled else { return }
                 stop = next
-                withAnimation(.easeInOut(duration: 0.56)) { place = Double(next) }
+                withAnimation(.easeInOut(duration: 0.95)) { place = Double(next) }
             }
         }
     }
@@ -271,6 +271,58 @@ struct SavingsScreen: View {
 
 private struct TrailingIcon: LabelStyle {
     func makeBody(configuration: Configuration) -> some View { HStack(spacing: 6) { configuration.title; configuration.icon } }
+}
+
+/// Pip on his way up the line. He starts out plain, with his arm down and his beak shut, smiles on the way, and waves
+/// with happy eyes at the top. Going back down, it all goes back too.
+private struct ClimbingPip: View {
+    let place: Double
+    let side: CGFloat
+    @Environment(\.allowsMotion) private var allowsMotion
+
+    private var isOn: Bool {
+        #if DEBUG
+        // Screen tests wait for things to stop moving.
+        if UserDefaults.standard.bool(forKey: "TrimStillPip") { return false }
+        #endif
+        return allowsMotion
+    }
+
+    /// Zero until he's nearly at the top, where it's one.
+    private var joy: Double { min(max((place - 2.7) / 0.3, 0), 1) }
+
+    /// How far his arm is from being up, in degrees.
+    private var arm: Double {
+        let stops = [-135.0, -125, -72, 0]
+        let from = min(max(Int(place), 0), 2)
+        return stops[from] + (stops[from + 1] - stops[from]) * (place - Double(from))
+    }
+
+    var body: some View {
+        TimelineView(.animation(paused: !isOn)) { now in
+            let time = isOn ? now.date.timeIntervalSinceReferenceDate : 0
+            // Three steps between one stop and the next.
+            let step = isOn ? sin(place * 3 * .pi) : 0
+            // Two hops, and then a moment on his feet.
+            let beat = time.truncatingRemainder(dividingBy: 2.6)
+            let hop = beat < 0.8 ? abs(sin(beat / 0.4 * .pi)) * joy : 0
+            ZStack {
+                layer("TrimPipWaveBody")
+                layer(place > 1.5 ? "TrimPipFaceOpen" : "TrimPipFaceShut")
+                if joy > 0.3 { layer("TrimPipFaceHappy") }
+                else if isOn, time.truncatingRemainder(dividingBy: 3.4) < 0.13 { layer("TrimPipFaceBlink") }
+                layer("TrimPipWavePart").rotationEffect(.degrees(arm + 15 * sin(time * 9) * joy), anchor: UnitPoint(x: 0.34, y: 0.51))
+            }
+            .frame(width: side, height: side)
+            .shadow(color: Color(hex: 0x58200A).opacity(0.1), radius: 3, y: 4)
+            .scaleEffect(x: 1 - 0.008 * sin(time * 2.2), y: 1 + 0.012 * sin(time * 2.2) + 0.03 * hop, anchor: .bottom)
+            .rotationEffect(.degrees(7 * step + 3 * sin(time * 4.5) * joy), anchor: .bottom)
+            .offset(y: -side * (0.05 * abs(step) + 0.1 * hop))
+        }
+        .frame(width: side, height: side)
+    }
+
+    private func layer(_ name: String) -> some View { Image(name).resizable().scaledToFit() }
 }
 
 /// The total and the line it belongs to. The height of the line is only an illustration, so the labels carry the amounts.
@@ -329,17 +381,14 @@ private struct Journey: View, Animatable {
         GeometryReader { space in
             let scale = min(space.size.width / Self.canvas.width, space.size.height / Self.canvas.height)
             let pip = Self.point(at: place)
-            let share = place - Double(min(Int(place), 2))
             ZStack(alignment: .topLeading) {
                 Canvas { canvas, _ in
                     canvas.scaleBy(x: scale, y: scale)
                     draw(in: &canvas, pip: pip)
                 }
-                Image("TrimPipDirector").resizable().scaledToFit().frame(width: Self.canvas.width * 0.22 * scale)
-                    .shadow(color: Color(hex: 0x58200A).opacity(0.1), radius: 3, y: 4)
-                    .rotationEffect(.degrees(-12 * sin(.pi * share)), anchor: .bottom)
+                ClimbingPip(place: place, side: 84 * scale)
                     .frame(width: 0, height: 0, alignment: .bottom)
-                    .offset(x: pip.x * scale, y: (pip.y - 6) * scale)
+                    .offset(x: pip.x * scale, y: (pip.y - 3) * scale)
             }
             .frame(width: Self.canvas.width * scale, height: Self.canvas.height * scale)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
