@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 import UIKit
 import TrimCore
@@ -71,6 +72,7 @@ final class AppModel {
     let storage: Storage
     let preferences: Preferences
     let plans: PlanStore
+    let account = Account()
     private let store: FileProjectStore
     private let analyst: FootageAnalyst
 
@@ -307,10 +309,33 @@ final class AppModel {
 
     // MARK: Leaving
 
-    /// There are no accounts yet, so this only goes back to the opening screen. Everything stays on the iPhone.
+    /// Back to the opening screen. Everything stays on the iPhone.
     func logOut() {
         preferences.weeklyGoal = weeklyGoal
+        preferences.hasSeenSignIn = false
         startOver()
+        Task { await account.signOut() }
+    }
+
+    func signIn(with browser: WebAuthenticationSession) async -> Bool {
+        do {
+            guard try await account.signIn(with: browser) else { return false }
+            if preferences.name.isEmpty, let name = account.person?.name { preferences.name = name }
+            preferences.hasSeenSignIn = true
+            say("You’re logged in")
+            return true
+        } catch {
+            say(error as? Account.Problem == .offline ? "You’re offline. Try again when you’re connected." : "That didn’t work. Try again.")
+            return false
+        }
+    }
+
+    /// The account goes first. If that fails, nothing here is erased either, so it can be tried again.
+    func deleteAccount() async {
+        do { try await account.delete() } catch {
+            return say("Your account couldn’t be deleted, so nothing was erased. Try again.")
+        }
+        eraseEverything()
     }
 
     private func startOver() {

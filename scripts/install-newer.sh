@@ -95,6 +95,11 @@ if key="$(sed -n 's/^OPENROUTER_API_KEY=//p' LineTest/.env 2>/dev/null | tail -1
 fi
 
 plutil -replace CFBundleIdentifier -string "$bundle" "$app/Info.plist"
+# GitHub's build has no sign-in settings. This Mac adds its own.
+for pair in TrimAccountURL:TRIM_ACCOUNT_URL TrimAccountKey:TRIM_ACCOUNT_KEY TrimGoogleClientID:TRIM_GOOGLE_CLIENT_ID; do
+  setting="$(value "${pair#*:}" | sed 's/\$()//g')"
+  [ -z "$setting" ] || plutil -replace "${pair%%:*}" -string "$setting" "$app/Info.plist"
+done
 cp "$work/profile" "$app/embedded.mobileprovision"
 # The parts inside are signed before the app around them.
 find "$app" \( -name '*.dylib' -o -name '*.framework' \) -print0 | while IFS= read -r -d '' part; do

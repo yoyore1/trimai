@@ -12,6 +12,7 @@ struct ProfileScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Profile").trimType(.screen).foregroundStyle(Palette.text).titleSizeLimit().accessibilityAddTraits(.isHeader).frame(minHeight: 64)
                 person.padding(.top, 6)
+                if app.account.isAvailable { account.padding(.top, 18) }
                 PlanCard().padding(.top, 20)
                 SectionTitle("Your studio")
                 ListBox {
@@ -24,14 +25,14 @@ struct ProfileScreen: View {
                     HStack(spacing: 10) { leaving }
                     VStack(spacing: 10) { leaving }
                 }
-                .padding(.top, 18).disabled(app.importing != nil)
+                .padding(.top, 18).disabled(app.importing != nil || app.account.isWorking)
             }
             .padding(.horizontal, 20).padding(.bottom, 121)
         }
         .scrollIndicators(.hidden)
         .sheet(isPresented: $isEditing) { PersonSheet() }
         .confirmationDialog("Delete your account?", isPresented: $isDeleting, titleVisibility: .visible) {
-            Button("Delete everything", role: .destructive) { app.eraseEverything() }
+            Button("Delete everything", role: .destructive) { Task { await app.deleteAccount() } }
         } message: {
             Text("This erases every project, recording and saved video in TrimAI. It can’t be undone. Copies in Photos or Files stay. A plan is cancelled in the App Store.")
         }
@@ -41,11 +42,28 @@ struct ProfileScreen: View {
     }
 
     @ViewBuilder private var leaving: some View {
-        // There's nothing to log out of until sign-in exists, so people who get the app don't see it yet.
-        #if DEBUG
-        leave("Log out", "rectangle.portrait.and.arrow.right", Palette.text) { isLeaving = true }.accessibilityIdentifier("log-out")
-        #endif
+        if canLogOut {
+            leave("Log out", "rectangle.portrait.and.arrow.right", Palette.text) { isLeaving = true }.accessibilityIdentifier("log-out")
+        }
         leave("Delete account", "trash", Palette.critical) { isDeleting = true }.accessibilityIdentifier("delete-account")
+    }
+
+    private var canLogOut: Bool {
+        #if DEBUG
+        // Test builds keep it, to get back to the opening screen.
+        return true
+        #else
+        return app.account.person != nil
+        #endif
+    }
+
+    @ViewBuilder private var account: some View {
+        if let person = app.account.person {
+            Label("Logged in\(person.email.map { " as \($0)" } ?? "")", systemImage: "checkmark.circle.fill")
+                .trimType(.small).foregroundStyle(Palette.dim).accessibilityIdentifier("logged-in")
+        } else {
+            GoogleButton()
+        }
     }
 
     private func leave(_ title: String, _ symbol: String, _ colour: Color, action: @escaping () -> Void) -> some View {
@@ -168,7 +186,7 @@ private struct PersonSheet: View {
                 Text(fileName).trimType(.smallBold).foregroundStyle(Palette.text)
             }
             .padding(.vertical, 14)
-            Text("This stays on your iPhone. TrimAI never looks up or connects to your accounts.").trimType(.small).foregroundStyle(Palette.dim)
+            Text("This stays on your iPhone. TrimAI never looks up or connects to your social accounts.").trimType(.small).foregroundStyle(Palette.dim)
             Button("Done") { dismiss() }.buttonStyle(.primary).padding(.top, 14)
         }
     }

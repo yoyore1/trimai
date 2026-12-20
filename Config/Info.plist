@@ -12,6 +12,12 @@
 	<string>TrimAI saves your finished videos to Photos. It can’t see the rest of your library.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>TrimAI reads the words you say, on your iPhone, to find pauses and repeated lines and to follow your script.</string>
+	<key>TrimAccountKey</key>
+	<string>$(TRIM_ACCOUNT_KEY)</string>
+	<key>TrimAccountURL</key>
+	<string>$(TRIM_ACCOUNT_URL)</string>
+	<key>TrimGoogleClientID</key>
+	<string>$(TRIM_GOOGLE_CLIENT_ID)</string>
 	<key>TrimMonthlyMinutes</key>
 	<string>$(TRIM_MONTHLY_MINUTES)</string>
 	<key>TrimPlanProductID</key>

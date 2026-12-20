@@ -12,4 +12,9 @@ TRIM_MONTHLY_MINUTES = 100
 TRIM_TERMS_URL = https:/$()/www.apple.com/legal/internet-services/itunes/dev/stdeula/
 TRIM_PRIVACY_URL =
 
+// Signing in. Without all three, the app has no sign-in.
+TRIM_ACCOUNT_URL =
+TRIM_ACCOUNT_KEY =
+TRIM_GOOGLE_CLIENT_ID =
+
 #include? "Signing.local.xcconfig"

@@ -12,13 +12,16 @@ struct RootView: View {
         @Bindable var app = app
         ZStack {
             Palette.canvas.ignoresSafeArea()
-            if app.intro.isFinished {
+            if app.intro.isFinished, asksToSignIn {
+                SignInScreen().transition(.opacity)
+            } else if app.intro.isFinished {
                 home.transition(.opacity)
             } else {
                 OnboardingFlow().transition(.opacity)
             }
         }
         .animation(allowsMotion ? .trimQuick : nil, value: app.intro.isFinished)
+        .animation(allowsMotion ? .trimQuick : nil, value: asksToSignIn)
         .toasts()
         .environment(\.allowsMotion, allowsMotion)
         .preferredColorScheme(app.preferences.colorScheme)
@@ -38,6 +41,8 @@ struct RootView: View {
         .task { await app.start() }
         .onChange(of: phase) { if phase == .active { app.becameActive() } }
     }
+
+    private var asksToSignIn: Bool { app.account.isAvailable && app.account.person == nil && !app.preferences.hasSeenSignIn }
 
     private var home: some View {
         @Bindable var app = app

@@ -31,6 +31,8 @@ final class Preferences {
     var hasSeenRetakeTip: Bool { didSet { save(hasSeenRetakeTip, "trim.retakeTip") } }
     /// Nobody needs to be told twice.
     var hasSeenWordsTip: Bool { didSet { save(hasSeenWordsTip, "trim.wordsTip") } }
+    /// Whether logging in was offered already.
+    var hasSeenSignIn: Bool { didSet { save(hasSeenSignIn, "trim.signIn") } }
     var film: FilmType? { didSet { save(film?.rawValue, "trim.film") } }
     /// Videos a week. Nil until somebody sets one here.
     var weeklyGoal: Int? { didSet { save(weeklyGoal, "trim.weeklyGoal") } }
@@ -55,6 +57,7 @@ final class Preferences {
         followsVoice = flag("trim.followVoice", true)
         hasSeenRetakeTip = flag("trim.retakeTip", false)
         hasSeenWordsTip = defaults.bool(forKey: "trim.wordsTip")
+        hasSeenSignIn = flag("trim.signIn", false)
         film = defaults.string(forKey: "trim.film").flatMap(FilmType.init)
         weeklyGoal = defaults.object(forKey: "trim.weeklyGoal") as? Int
     }
@@ -83,7 +86,7 @@ final class Preferences {
         (name, handle, platform, namesFilesWithHandle) = (new.name, new.handle, new.platform, new.namesFilesWithHandle)
         (hasTouch, hasMotion, appearance, style, language) = (new.hasTouch, new.hasMotion, new.appearance, new.style, new.language)
         (mirrorsFrontCamera, hasCountdown, scriptSize, followsVoice) = (new.mirrorsFrontCamera, new.hasCountdown, new.scriptSize, new.followsVoice)
-        (hasSeenRetakeTip, hasSeenWordsTip, film, weeklyGoal) = (new.hasSeenRetakeTip, new.hasSeenWordsTip, new.film, new.weeklyGoal)
+        (hasSeenRetakeTip, hasSeenWordsTip, hasSeenSignIn, film, weeklyGoal) = (new.hasSeenRetakeTip, new.hasSeenWordsTip, new.hasSeenSignIn, new.film, new.weeklyGoal)
     }
 
     private func save(_ value: Any?, _ key: String) { defaults.set(value, forKey: key) }

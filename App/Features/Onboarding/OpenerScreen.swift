@@ -81,6 +81,12 @@ struct OpenerScreen: View {
             .buttonStyle(PrimaryButtonStyle(height: 57)).accessibilityIdentifier("watch-pip")
             if app.plans.plan.isUsable(at: Date()) {
                 Button("Go to my studio") { app.intro.finish() }.buttonStyle(LinkStyle(colour: .white)).frame(maxWidth: .infinity)
+            } else if app.account.isAvailable, app.account.person == nil {
+                Button("I already have an account") {
+                    app.preferences.hasSeenSignIn = false
+                    app.intro.finish()
+                }
+                .buttonStyle(LinkStyle(colour: .white)).frame(maxWidth: .infinity).accessibilityIdentifier("have-account")
             }
         }
     }

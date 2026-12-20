@@ -22,7 +22,7 @@ PROGRESS.md says what each check covered.
 5. The owner tries the fuller editor, the cleaned voice and the smarter Pip on their own iPhone, and the list of fixes comes from that. PROGRESS.md says what hasn't been proven.
 6. Put the real sample video in, with its manifest, once it's filmed.
 7. Come back to payments: make `scripts/check.sh payments` pass, then try a real purchase in Apple's test environment.
-8. Sign-in and accounts, so a plan and its minutes follow someone to another iPhone. It needs a server, which the owner sets up or approves first.
+8. Finish sign-in. Logging in with Google is built. Left: prove it on the owner's iPhone, deleting the account on the server, Sign in with Apple, opening it to everyone in Google's settings, and the final bundle ID there too. After that, a plan and its minutes can follow someone to another iPhone.
 9. Send the first version to the App Store. Payments, the server in step 3 and a privacy address come first.
 10. M5, when the owner says so.
 
@@ -36,7 +36,6 @@ The list the owner collected was built on 19 December 2026, and PROGRESS.md says
 
 ## After launch
 
-- Log out only shows in test builds, because there are no accounts. It joins the App Store version together with sign-in, and Delete account then also has to remove the account.
 - Save a version with every hook in one tap. Until then, swap and save one at a time.
 - Work out the language by itself, choosing only between the languages set up on the iPhone, and keep the button to correct it. It needs real clips in other languages first.
 
