@@ -130,6 +130,7 @@
 ## Public repository
 
 - The price, minutes, product and bundle ID in Git are stand-ins. The real ones go in a local file that Git ignores.
+- RevenueCat hears about sales from Apple's own notices, not from the app. The app asks the App Store alone what someone has bought, so there is one source of truth and no outside code in it.
 - No video is ever in Git. GitHub's Macs draw a stand-in clip with the sample's timing and a title on each moment.
 - The key for picking lines online goes only into the copy of the app that the owner's Mac installs on their own iPhone. The owner chose this on 19 December 2026 to try it without a server. Anyone with that copy could read the key, so it's never given to anyone else. Release builds have no key, switch or request, and `scripts/check.sh release` checks that.
 - Keys, real words and answers from the line test live in `LineTest/`, which Git ignores. Made-up videos can go to AI companies. Real people's words only go with the owner's yes each time.

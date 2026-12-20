@@ -224,7 +224,11 @@ A computer voice read the coffee script with a broken-off line and a “wait”,
 
 There are three plans: a week, a month with a free trial, and a year whose minutes start again every month. On 20 December all 15 payment tests passed on the owner's Mac with Xcode 16.2, against the pretend App Store: buying, the trial, cancelling, running out, a refund, a parent's approval, restoring and the minutes. They still fail on GitHub's Macs, where that store never loads its products (`SKInternalErrorDomain` 3), so the fault is there and not in the app.
 
-Not done yet: the app's page and its plans at Apple, a real purchase in Apple's test environment, and connecting RevenueCat. Until then, builds on the owner's iPhone have nothing to sell, so they let every video through and say so in Profile. Release builds need a working plan before they cut anything new.
+The app's page and its three plans now exist at Apple, not yet sent for review. RevenueCat is told about every sale by Apple itself, so the app needs no code for it. No sale has gone through yet, so that link is set up but unproven.
+
+`scripts/install-newer.sh` puts the real plans and minutes from `Config/Signing.local.xcconfig` into the build for the owner's iPhone. The real bundle ID makes it a second app there, and projects stay in the old one. Purchases need a signing file made for that exact bundle ID, not the general one.
+
+Not done yet: a purchase in Apple's test environment, and a picture of the offer for each plan, which Apple asks for before review. When a test build finds nothing to sell, it lets every video through and says so in Profile. Release builds need a working plan before they cut anything new. With real plans in the local file, the payment tests need the stand-in IDs back, because the pretend store knows no others.
 
 ## Known limits
 

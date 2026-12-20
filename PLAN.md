@@ -21,7 +21,7 @@ PROGRESS.md says what each check covered.
 4. Tune the new pauses by ear: the owner compares Relaxed, Natural and Tight on a new project. Ideas for after that: a small zoom on some cuts, off unless someone turns it on, and letting the online model mark where a new topic starts so the pause there can be longer. The second changes the question it was tested with, so it needs testing again.
 5. The owner tries the fuller editor, the cleaned voice and the smarter Pip on their own iPhone, and the list of fixes comes from that. PROGRESS.md says what hasn't been proven.
 6. Put the real sample video in, with its manifest, once it's filmed.
-7. Finish payments: make the app and its three plans at Apple, connect RevenueCat, then try a real purchase in Apple's test environment.
+7. Finish payments: try a purchase in Apple's test environment, see it arrive in RevenueCat, and add the pictures Apple wants for each plan. The plans and RevenueCat are set up.
 8. Finish sign-in. Logging in with Google is built. Left: prove it on the owner's iPhone, deleting an account included, Sign in with Apple, opening it to everyone in Google's settings, and the final bundle ID there too. After that, a plan and its minutes can follow someone to another iPhone.
 9. Send the first version to the App Store. Payments, the server in step 3 and a privacy address come first.
 10. M5, when the owner says so.

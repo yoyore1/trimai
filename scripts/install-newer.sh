@@ -95,8 +95,10 @@ if key="$(sed -n 's/^OPENROUTER_API_KEY=//p' LineTest/.env 2>/dev/null | tail -1
 fi
 
 plutil -replace CFBundleIdentifier -string "$bundle" "$app/Info.plist"
-# GitHub's build has no sign-in settings. This Mac adds its own.
-for pair in TrimAccountURL:TRIM_ACCOUNT_URL TrimAccountKey:TRIM_ACCOUNT_KEY TrimGoogleClientID:TRIM_GOOGLE_CLIENT_ID; do
+# GitHub's build has no sign-in settings and only stand-in plans. This Mac adds its own.
+for pair in TrimAccountURL:TRIM_ACCOUNT_URL TrimAccountKey:TRIM_ACCOUNT_KEY TrimGoogleClientID:TRIM_GOOGLE_CLIENT_ID \
+  TrimPlanWeekID:TRIM_PLAN_WEEK_ID TrimPlanProductID:TRIM_PLAN_PRODUCT_ID TrimPlanYearID:TRIM_PLAN_YEAR_ID \
+  TrimTrialMinutes:TRIM_TRIAL_MINUTES TrimWeeklyMinutes:TRIM_WEEKLY_MINUTES TrimMonthlyMinutes:TRIM_MONTHLY_MINUTES; do
   setting="$(value "${pair#*:}" | sed 's/\$()//g')"
   [ -z "$setting" ] || plutil -replace "${pair%%:*}" -string "$setting" "$app/Info.plist"
 done
