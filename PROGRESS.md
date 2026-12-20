@@ -142,6 +142,8 @@ Built on 19 December, after the fuller editor. Everything can be undone, and old
 **Found while testing.**
 
 - Playing the video while a voiceover was being recorded could have silenced the recording. Fixed.
+- A second pair of eyes read the code that simulators can't reach and found ten more bugs, all fixed. The worst: a slow sound import could undo newer edits, an upright hook could turn a wide video upright, closing the page while a hook was being added could lose it, a hook could go to the wrong video, and a phone call during a voiceover left the screen saying "Recording". Most have a test now. The phone call, a full iPhone and the disabled X haven't been tried on a real one.
+- Erasing a clip or hook that was filmed in the app asks first, because it's the only copy.
 - `scripts/check.sh` made a new simulated iPhone SE on every run, because it read the brackets in the name as a pattern. Fixed.
 - On this Mac the sound system had stopped answering, so previews stood still at 0:00, even for a plain clip, and Apple's own sound player failed the same way. It isn't the app.
 

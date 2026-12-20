@@ -142,7 +142,8 @@ public enum CutRenderer {
         mix.inputParameters = used.sorted().map { fades[$0] } + added
         let soundEnd = max(used.map { end[$0] }.max() ?? .zero, added.isEmpty ? .zero : plan.sounds.map { CMTime($0.range.end) }.max() ?? .zero)
 
-        let size = outputSize(for: sources[plan.pieces[0].url]!.uprightSize, shape: plan.shape, quality: quality)
+        let lead = sources[plan.lead ?? plan.pieces[0].url] ?? sources[plan.pieces[0].url]!
+        let size = outputSize(for: lead.uprightSize, shape: plan.shape, quality: quality)
         let painter = FramePainter(plan: plan, pieces: painted, photos: photos, layers: layers, size: size, font: captionFont)
         let videoComposition: AVMutableVideoComposition
         if lanes.isEmpty {
@@ -170,7 +171,7 @@ public enum CutRenderer {
         }
         return RenderedCut(asset: composition, videoComposition: videoComposition,
                            audioMix: used.isEmpty && added.isEmpty ? nil : mix, size: size,
-                           footage: sources[plan.pieces[0].url]!.uprightSize, soundEnd: MediaTime(soundEnd) ?? plan.duration, painter: painter)
+                           footage: lead.uprightSize, soundEnd: MediaTime(soundEnd) ?? plan.duration, painter: painter)
     }
 
     /// Never larger than the footage, unless a crop would leave too little to watch.
@@ -194,9 +195,9 @@ public enum CutRenderer {
 
     /// The qualities worth offering for this cut, with the size each one gives. 4K only shows up when the footage has that much in it.
     public static func qualities(for plan: RenderPlan) async throws -> [(quality: SaveQuality, size: CGSize)] {
-        guard let first = plan.pieces.first else { return [] }
-        let asset = AVURLAsset(url: first.url)
-        guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw RenderError.missingFootage(first.url.lastPathComponent) }
+        guard let first = plan.lead ?? plan.pieces.first?.url else { return [] }
+        let asset = AVURLAsset(url: first)
+        guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw RenderError.missingFootage(first.lastPathComponent) }
         let (natural, transform) = try await video.load(.naturalSize, .preferredTransform)
         let turned = CGRect(origin: .zero, size: natural).applying(transform)
         let source = CGSize(width: abs(turned.width), height: abs(turned.height))

@@ -54,6 +54,8 @@ public struct RenderPlan: Hashable, Sendable {
     public let sound: SoundSettings
     public let sounds: [Sound]
     public let framing: Framing
+    /// The footage that decides how big the video is. A line or hook filmed later fits into it and never changes it.
+    public private(set) var lead: URL?
 
     public var duration: MediaTime { pieces.last?.end ?? .zero }
 
@@ -89,6 +91,8 @@ public struct RenderPlan: Hashable, Sendable {
                   captionPlacement: state.captions.placement, shape: state.shape, texts: state.placedTexts(in: material),
                   cutaways: Self.cutaways(inserted, order: (state.inserts ?? []).filter { $0.onTop == nil }, inserts), overlays: overlays,
                   sound: state.sound ?? .asFilmed, sounds: sounds, framing: state.framing ?? Framing())
+        let first = timeline.clips.lazy.compactMap { material.asset($0.assetID) }.first { $0.origin != .pickup }
+        lead = first.map(originals)
     }
 
     /// For cuts without inserted clips. A cut that has one anyway says the file is missing instead of leaving it out quietly.
@@ -154,7 +158,7 @@ public struct RenderPlan: Hashable, Sendable {
     /// True when only the look differs: light, zoom, words on the picture, and where things sit. The picture can then change at once,
     /// without putting the video together again.
     func hasSameFootage(as other: RenderPlan) -> Bool {
-        shape == other.shape && sound == other.sound && sounds == other.sounds && cutaways == other.cutaways
+        lead == other.lead && shape == other.shape && sound == other.sound && sounds == other.sounds && cutaways == other.cutaways
             && pieces.count == other.pieces.count && overlays.count == other.overlays.count
             && zip(pieces, other.pieces).allSatisfy { $0.url == $1.url && $0.source == $1.source && $0.start == $1.start && $0.speed == $1.speed }
             && overlays.allSatisfy { overlay in other.overlays.contains { $0.id == overlay.id && $0.url == overlay.url && $0.from == overlay.from && $0.range == overlay.range } }

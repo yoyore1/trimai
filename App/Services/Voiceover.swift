@@ -10,13 +10,17 @@ final class Voiceover {
 
     private(set) var phase = Phase.ready
     @ObservationIgnored private var recorder: AVAudioRecorder?
-    @ObservationIgnored private var file: URL?
+    private var file: URL?
+    /// Something was recorded that isn't in the project yet.
+    var hasUnsaved: Bool { file != nil }
+    private(set) var isHalted = false
     /// How far the recording already was when the picture began to move. That part is left out, so the voice matches what was on screen.
     @ObservationIgnored private var lead: Double?
     private(set) var start = 0.0
 
     func record(over player: CutPlayer, from start: Double) async {
         guard phase != .recording, phase != .starting, phase != .finishing else { return }
+        forget()
         phase = .starting
         let isAllowed = await AVAudioApplication.requestRecordPermission()
         // The page may have been closed while the iPhone was asking. Nothing may record after that.
@@ -49,23 +53,47 @@ final class Voiceover {
         lead = max(0, recorder.currentTime - (time - start))
     }
 
-    /// The finished recording, kept in the app, and where in it the voice starts. Nil when nothing usable was recorded.
-    func stop(keepingIn folder: URL) async -> (file: Insert.File, from: MediaTime)? {
-        guard phase == .recording, let file else { return nil }
-        phase = .finishing
+    /// The microphone was taken away. What was said until then is still good.
+    func halt() {
+        guard phase == .recording else { return }
+        recorder?.stop()
+        isHalted = true
+    }
+
+    func stop() {
+        guard phase == .recording else { return }
         recorder?.stop()
         end()
-        defer { try? FileManager.default.removeItem(at: file); phase = .ready }
-        guard let kept = try? await SoundImporter.keep(file, in: folder), let length = kept.duration else { return nil }
-        let from = MediaTime.milliseconds(Int64((lead ?? 0) * 1000))
-        return length - from >= .milliseconds(300) ? (kept, from) : nil
+        phase = .finishing
+    }
+
+    /// Copies the recording into the app, and says where in it the voice starts. The recording itself stays until `cancel`, so a full
+    /// iPhone never costs anyone their take.
+    func keep(in folder: URL) async throws -> (file: Insert.File, from: MediaTime) {
+        guard let file else { throw ImportError.missing }
+        phase = .finishing
+        defer { phase = .ready }
+        do {
+            let kept = try await SoundImporter.keep(file, in: folder)
+            let from = MediaTime.milliseconds(Int64((lead ?? 0) * 1000))
+            guard let length = kept.duration, length - from >= .milliseconds(300) else { throw ImportError.tooShort }
+            return (kept, from)
+        } catch ImportError.tooShort {
+            forget()
+            throw ImportError.tooShort
+        }
     }
 
     func cancel() {
         recorder?.stop()
-        if let file { try? FileManager.default.removeItem(at: file) }
-        end()
+        forget()
+        if recorder != nil { end() }
         phase = .ready
+    }
+
+    private func forget() {
+        if let file { try? FileManager.default.removeItem(at: file) }
+        (file, isHalted) = (nil, false)
     }
 
     private func end() {

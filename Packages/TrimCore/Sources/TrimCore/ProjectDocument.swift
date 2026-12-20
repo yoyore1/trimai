@@ -49,6 +49,8 @@ public struct ExportRecord: Hashable, Codable, Sendable {
     public let fileName: String
     public let duration: MediaTime
     public let date: Date
+    /// Which quality it was saved in. Nil is the recommended one.
+    public let quality: String?
 }
 
 /// Before and after for a suggestion, worked out without changing the project.
@@ -217,7 +219,10 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
     /// New footage, and the edit that uses it.
     mutating func add(_ asset: SourceAsset, segments: [SourceSegment], summary: String, _ change: (inout EditState, SourceMaterial) throws -> Void) throws {
         guard !isCurrentRevisionSaved else { throw EditError.versionIsSaved(currentVersionID) }
-        let grown = try footage.adding(asset, segments: segments)
+        // After an undo the recording is still here. It can join the cut again, but never twice.
+        let isKnown = footage.asset(asset.id) != nil
+        guard !isKnown || !isUsing(asset.id) else { throw EditError.invalidMaterial("That recording is already in the cut") }
+        let grown = isKnown ? footage : try footage.adding(asset, segments: segments)
         var next = state
         let divided = try grown.splitting(next.splits)
         try change(&next, divided)
@@ -225,6 +230,20 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         (footage, material) = (grown, divided)
         try commit(next, summary: summary)
     }
+
+    /// Whether the edit on screen has anything from this recording. After an undo it may not.
+    public func isUsing(_ asset: AssetID) -> Bool {
+        let parts = Set(material.segments.filter { $0.assetID == asset }.map(\.id))
+        return state.order.contains { slot in
+            switch slot {
+            case .segment(let id): parts.contains(id)
+            case .takes(let group): material.takeGroup(group)?.takes.contains(where: parts.contains) == true
+            }
+        }
+    }
+
+    /// The moments of a recording, the way they first came in.
+    public func lines(of asset: AssetID) -> [SourceSegment] { footage.segments.filter { $0.assetID == asset } }
 
     public mutating func undo() throws {
         guard version.canUndo else { throw EditError.nothingToUndo }
@@ -285,11 +304,11 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
 
     /// Call only after the file has been rendered and checked. `revision` is the one that was rendered, which
     /// may no longer be the one on screen.
-    public mutating func recordExport(revision: RevisionID, fileName: String, duration: MediaTime, date: Date) throws {
+    public mutating func recordExport(revision: RevisionID, fileName: String, duration: MediaTime, date: Date, quality: String? = nil) throws {
         for version in versions {
             guard let rendered = version.revisions.first(where: { version.revisionID($0) == revision }) else { continue }
             exports.append(ExportRecord(id: .unique(), versionID: version.id, revisionID: revision,
-                                        state: rendered.state, fileName: fileName, duration: duration, date: date))
+                                        state: rendered.state, fileName: fileName, duration: duration, date: date, quality: quality))
             return
         }
         throw EditError.staleRevision(expected: version.currentRevisionID, received: revision)

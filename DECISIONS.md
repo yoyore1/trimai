@@ -33,6 +33,7 @@
 - No effects, stickers, transitions, filter packs or music library. The owner wants the editor simple. Music rights are a problem in paid ads, so people bring their own sound.
 - 1080p is the recommended quality. 4K shows only when the footage was filmed in 4K. No frame rate, bitrate or file type to choose.
 - Upright footage in a wide shape keeps its whole picture over a blurred copy. Filling the screen is one tap away.
+- The video's own footage decides its size. A line or hook filmed later fits into it.
 - Pip never changes the light by himself, because it can change the colour of skin or a product. When a video is clearly dark he asks once.
 - Added sound gets quieter by itself while someone talks. The filmed voice stays joined to its picture.
 - TikTok's guide lines show only while something is being dragged, and are never in the saved video.

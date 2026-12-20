@@ -257,6 +257,30 @@ extension ProjectDocument {
         AddedSound(title: "Song", kind: kind, file: Insert.File(name: "s.m4a", duration: .seconds(60)), at: at, length: .seconds(seconds))
     }
 
+    @Test func aHookThatWasUndoneCanComeBack() throws {
+        var project = try chat()
+        let (asset, segments) = film("Stop buying serums.")
+        try project.addHook(asset, segments: segments)
+        let with = project.state
+        #expect(throws: EditError.self) { try project.addHook(asset, segments: segments) }
+        try project.undo()
+        #expect(!project.isUsing("new") && project.state.hooks == nil && project.lines(of: "new") == segments)
+        try project.apply([.cutRange("a", ms(0, 1270))], summary: "Something else")
+        try project.undo()
+        try project.addHook(asset, segments: project.lines(of: "new"))
+        #expect(project.state == with && project.isUsing("new") && project.material.assets.count == 2)
+        try project.validate()
+    }
+
+    @Test func savedFilesRememberTheirQuality() throws {
+        var project = try chat()
+        let revision = project.version.currentRevisionID
+        try project.recordExport(revision: revision, fileName: "a.mp4", duration: .seconds(1), date: Date(timeIntervalSince1970: 0))
+        try project.recordExport(revision: revision, fileName: "a-4K.mp4", duration: .seconds(1), date: Date(timeIntervalSince1970: 0), quality: "ultra")
+        let copy = try JSONDecoder().decode(ProjectDocument.self, from: JSONEncoder().encode(project))
+        #expect(copy.exports.map(\.quality) == [nil, "ultra"])
+    }
+
     @Test func soundsStartWithTheVideoOrStayWithTheirWords() throws {
         var project = try chat()
         let music = song(60)

@@ -58,6 +58,25 @@ import UniformTypeIdentifiers
         #expect(try await offered(full) == [.small, .standard])
     }
 
+    /// An upright hook on a wide video fits into it. It used to turn the whole video upright.
+    @Test func aHookNeverChangesTheSizeOfTheVideo() async throws {
+        let wide = try await TestClip.make(seconds: 4, size: CGSize(width: 1280, height: 720))
+        let upright = try await TestClip.make(seconds: 2)
+        var project = try single()
+        try project.apply([.setShape(.original)], summary: "As filmed")
+        func plan() -> RenderPlan { RenderPlan(project: project, originals: { $0.id == "c" ? wide : upright }) }
+        let before = try await CutRenderer.render(plan())
+        let hook = SourceAsset(id: "h", fileName: "h.mov", duration: .seconds(2), hasAudio: true, origin: .pickup)
+        let id = try project.addHook(hook, segments: [SourceSegment(id: "h-1", assetID: "h", range: range(0, 2000), kind: .action, title: "Hook")])
+        // Keep the one moment there is, so there's something after the hook.
+        try project.apply([.setHookLines([]), .chooseHook(id)], summary: "Hook 2")
+        let after = try await CutRenderer.render(plan())
+        #expect(plan().pieces.first?.url == upright && before.size == after.size && after.size == CGSize(width: 1280, height: 720))
+        #expect(after.footage == CGSize(width: 1280, height: 720))
+        // The person in the hook is all there.
+        #expect(TestClip.number(in: try await frames(after.asset, after.videoComposition, at: [1])[0]) == 30)
+    }
+
     @Test func draggingChoosesWhatStays() async throws {
         let clip = try await TestClip.make(seconds: 4)
         var project = try single()

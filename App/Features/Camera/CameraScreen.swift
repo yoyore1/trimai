@@ -39,6 +39,7 @@ private struct CameraContent: View {
     @Environment(AppModel.self) private var app
     @State private var isEditingScript = false
     @State private var isPicking = false
+    @State private var isImporting = false
     @State private var showsScript = true
     @State private var hasDarkCard = false
     @State private var cardOffset: CGFloat = 0
@@ -48,7 +49,7 @@ private struct CameraContent: View {
         ZStack {
             backdrop
             if case .blocked(let error) = model.phase {
-                CameraBlocked(error: error) { isPicking = true }
+                CameraBlocked(error: error, isWorking: isImporting) { isPicking = true }
             } else {
                 VStack(spacing: 0) {
                     topBar
@@ -63,7 +64,7 @@ private struct CameraContent: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if case .blocked = model.phase { CircleButton(symbol: "xmark", label: "Close camera", look: .glass, action: leave).padding(.leading, 16).padding(.top, 8) }
+            if case .blocked = model.phase { CircleButton(symbol: "xmark", label: "Close camera", look: .glass, action: leave).disabled(isImporting).padding(.leading, 16).padding(.top, 8) }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .toasts()
@@ -291,7 +292,9 @@ private struct CameraContent: View {
 
     /// Without a camera, a video from the library does the same job.
     private func importInstead(_ items: [PhotosPickerItem]) {
+        isImporting = true
         Task {
+            defer { isImporting = false }
             guard isForProject || model.isHook else {
                 let problem = await app.importVideos(items)
                 if app.path.last == .review { app.camera = nil } else if let problem { app.say(problem) }
@@ -319,6 +322,7 @@ private struct CameraContent: View {
 
 private struct CameraBlocked: View {
     let error: CameraError
+    let isWorking: Bool
     let choose: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -328,7 +332,8 @@ private struct CameraBlocked: View {
             Text(title).trimType(.sheet).foregroundStyle(.white).accessibilityAddTraits(.isHeader).accessibilityIdentifier("camera-blocked")
             Text(detail).trimType(.body).foregroundStyle(.white.opacity(0.8)).lineSpacing(2)
             VStack(spacing: 10) {
-                Button("Choose a video", action: choose).buttonStyle(.primary)
+                Button(action: choose) { if isWorking { ProgressView().tint(Palette.onApricot) } else { Text("Choose a video") } }
+                    .buttonStyle(.primary).disabled(isWorking)
                 if isDenied {
                     Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.buttonStyle(LinkStyle(colour: .white))
                 }
@@ -411,10 +416,9 @@ private struct TakesSheet: View {
     @State private var showsOffer = false
 
     var body: some View {
-        SheetPage(title: model.isOfferingHook ? "One more idea" : "That’s a wrap") {
+        SheetPage(title: model.isOfferingHook ? "One more idea" : "That’s a wrap", isBusy: isWorking) {
             if model.isRehearsing { rehearsal } else if model.isOfferingHook { offer } else { takes }
         }
-        .interactiveDismissDisabled(isWorking)
         .sheet(isPresented: $showsOffer, onDismiss: { if app.plans.plan.isUsable(at: Date()) { use() } }) { OfferScreen(place: .sheet) }
     }
 

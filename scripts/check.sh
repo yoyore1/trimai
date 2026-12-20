@@ -33,8 +33,17 @@ limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 packages() {
   for name in TrimCore TrimMedia; do
     say "$name"
-    limit 900 swift test --package-path "Packages/$name" --scratch-path "$build/$name" >"$results/$name.log" 2>&1
+    limit 900 swift test --package-path "Packages/$name" --scratch-path "$build/$name" >"$results/$name.log" 2>&1 &
+    local tests=$!
+    # When something hangs, this is the only way to learn where.
+    (
+      sleep 420
+      for stuck in $(pgrep -f "${name}PackageTests"); do sample "$stuck" 3 -mayDie; done >"$results/$name-stuck.log" 2>&1
+    ) >/dev/null 2>&1 &
+    local watch=$!
+    wait $tests
     local code=$?
+    pkill -P $watch 2>/dev/null; kill $watch 2>/dev/null; wait $watch 2>/dev/null
     important <"$results/$name.log"
     [ $code -eq 0 ] || tail -25 "$results/$name.log"
     result $code "$name tests"

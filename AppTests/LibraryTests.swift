@@ -133,6 +133,59 @@ import TrimMedia
         #expect(project.material.segments.last?.transcript == "Use code BEAN15.")
     }
 
+    @Test func anUndoneHookCanBeAddedAgain() async throws {
+        let app = await library.open(listener: ScriptedListener(lines: [("Stop buying coffee.", 500, 2000)]))
+        let sample = try #require(app.addSample())
+        let clip = try await TestClip.make(seconds: 3, tones: [0.5...2])
+        try await app.addHook(clip, to: sample.id)
+        let with = try #require(app.project(sample.id)).state
+        await #expect(throws: AlreadyHere.self) { try await app.addHook(clip, to: sample.id) }
+        let editor = EditorModel(project: try #require(app.project(sample.id)), app: app)
+        editor.undo()
+        #expect(editor.state.hooks == nil)
+        try await app.addHook(clip, to: sample.id)
+        #expect(app.project(sample.id)?.state == with)
+    }
+
+    @Test func eachHookGoesWithTheVideoItWasFilmedFor() async throws {
+        let app = await library.open(listener: kitchen)
+        try await app.addToDraft(TestClip.make(seconds: 9, tones: [1...2.5, 5...7]), origin: .imported)
+        try await app.addToDraft(TestClip.make(seconds: 8, tones: [1...2.5, 5...7]), origin: .recorded)
+        try await app.addHookToDraft(TestClip.make(seconds: 3, tones: [0.5...2]))
+        app.draft.combines = false
+        let filmed = app.draft.clips[1]
+        #expect(app.draft.hooks(for: [app.draft.clips[0]], isFirst: true) == nil)
+        #expect(app.draft.hooks(for: [filmed], isFirst: false)?.count == 1)
+        // Without its video, it goes with the first one left.
+        app.draft.clips.removeLast()
+        #expect(app.draft.hooks(for: app.draft.clips, isFirst: true)?.count == 1)
+    }
+
+    /// A slow import can finish after its editor was closed and the project was changed in another one.
+    @Test func aLateChangeNeverUndoesNewerOnes() async throws {
+        let app = await library.open()
+        let sample = try #require(app.addSample())
+        let closed = EditorModel(project: sample, app: app)
+        let open = EditorModel(project: sample, app: app)
+        #expect(open.apply([.setCaptions(true)], "Turned captions on"))
+        #expect(closed.apply([.setShape(.square)], "Changed the shape"))
+        #expect(app.project(sample.id)?.state.captions.isOn == true && app.project(sample.id)?.state.shape == .square)
+        app.delete(sample.id)
+        #expect(!closed.apply([.setShape(.wide)], "Changed the shape"))
+        #expect(app.projects.isEmpty && app.deleted.count == 1)
+    }
+
+    @Test func footageStaysWhileItsStillBeingAdded() async throws {
+        let app = await library.open()
+        app.startAdding()
+        try FileManager.default.createDirectory(at: library.storage.originals, withIntermediateDirectories: true)
+        try Data([1]).write(to: library.storage.originals.appending(path: "arriving.mov"))
+        app.discardDraftClips()
+        #expect(library.originals == ["arriving.mov"])
+        app.doneAdding()
+        #expect(library.originals.isEmpty)
+    }
+
     @Test func savingPastASavedVersionLeavesItAlone() async throws {
         let app = await library.open()
         var project = try #require(app.addSample())

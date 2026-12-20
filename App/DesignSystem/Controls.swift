@@ -451,6 +451,8 @@ struct Meter: View {
 struct SheetPage<Content: View>: View {
     let title: String
     var closeLabel = "Close"
+    /// Keeps it open while closing would lose something.
+    var isBusy = false
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
     @State private var height: CGFloat = 340
@@ -463,6 +465,7 @@ struct SheetPage<Content: View>: View {
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     CircleButton(symbol: "xmark", label: closeLabel, look: .soft, size: 36) { dismiss() }
+                        .disabled(isBusy).opacity(isBusy ? 0.35 : 1)
                 }
                 .padding(.top, 19).padding(.bottom, 11)
                 content
@@ -474,6 +477,7 @@ struct SheetPage<Content: View>: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .toasts()
+        .interactiveDismissDisabled(isBusy)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)

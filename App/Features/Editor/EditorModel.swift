@@ -81,6 +81,12 @@ final class EditorModel {
 
     @discardableResult
     private func change(feedback: Feedback.Event?, startsVersion: Bool = true, _ edit: (inout ProjectDocument) throws -> Void) -> Bool {
+        // Something slow, such as a sound from a video, can finish after the project was changed somewhere else.
+        guard app.project(project.id) != nil else {
+            app.say("That project isn’t in your library any more.")
+            return false
+        }
+        reload()
         var next = project
         let before = Set(project.openReviewItems.map(\.id))
         do {

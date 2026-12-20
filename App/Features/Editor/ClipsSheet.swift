@@ -55,8 +55,9 @@ struct ClipsSheet: View {
     private func add(_ item: PhotosPickerItem) {
         (isAdding, problem) = (true, nil)
         let at = editor.playhead
+        editor.app.startAdding()
         Task {
-            defer { (isAdding, picked) = (false, nil) }
+            defer { (isAdding, picked) = (false, nil); editor.app.doneAdding() }
             do {
                 let file = try await editor.app.keepInsert(item)
                 guard let at else { return }

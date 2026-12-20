@@ -4,10 +4,14 @@ import TrimMedia
 
 /// The last look before any work starts: which clips, how much of each, in what order, and what it costs.
 struct ReviewScreen: View {
+    /// Something filmed in the app, which is the only copy there is.
+    private enum Erasing: Equatable { case clip(AssetID), hook(AssetID) }
+
     @Environment(AppModel.self) private var app
     @State private var isPicking = false
     @State private var isConfirmingExit = false
     @State private var problem: String?
+    @State private var erasing: Erasing?
     @State private var playing: PreviewRequest?
     /// The language Preferences leads to, by name.
     @State private var usual = "Same as iPhone"
@@ -22,7 +26,10 @@ struct ReviewScreen: View {
             ForEach(Array(app.draft.clips.enumerated()), id: \.element.id) { index, clip in
                 ClipCard(number: index + 1, count: app.draft.clips.count, clip: binding(for: clip.id),
                          play: { playing = PreviewRequest(clips: [(app.original(clip.job.asset), clip.job.selection)], shape: clip.shape) },
-                         move: { move(clip.id, by: $0) }, remove: { remove(clip.id) })
+                         move: { move(clip.id, by: $0) }, remove: {
+                             let losesHooks = app.draft.clips.count == 1 && app.draft.hooks != nil
+                             if clip.job.asset.origin == .recorded || losesHooks { erasing = .clip(clip.id) } else { remove(clip.id) }
+                         })
                     .padding(.bottom, 12)
             }
             Button("Add another clip", systemImage: "plus") { isPicking = true }.buttonStyle(.soft).disabled(app.importing != nil)
@@ -58,19 +65,41 @@ struct ReviewScreen: View {
         }
         .videoPicker(isPresented: $isPicking) { items in Task { problem = await app.importVideos(items) } }
         .sheet(item: $playing) { PreviewSheet(request: $0) }
+        .confirmationDialog(erasing.map(question) ?? "", isPresented: Binding { erasing != nil } set: { if !$0 { erasing = nil } }, titleVisibility: .visible, presenting: erasing) { what in
+            Button("Erase", role: .destructive) {
+                switch what {
+                case .clip(let id): remove(id)
+                case .hook(let id): withAnimation(.trimQuick) { app.removeDraftHook(id) }
+                }
+            }
+        } message: { _ in Text("It can’t be brought back.") }
         .task(id: app.preferences.language) {
             let locale = app.preferences.locale
             if let found = await Task.detached(operation: { await DeviceListener.match(for: locale) }).value { usual = LanguageRow.name(found) }
         }
     }
 
+    private func question(_ what: Erasing) -> String {
+        guard case .clip = what else { return "Erase this hook?" }
+        guard app.draft.clips.count == 1, let hooks = app.draft.hooks else { return "Erase this clip?" }
+        return hooks.count == 1 ? "Erase this clip and its other hook?" : "Erase this clip and its other hooks?"
+    }
+
+    /// With several videos, it has to be clear which one a hook is for.
+    private func detail(_ hook: JobClip) -> String {
+        let length = TimeText.clock(hook.selection.duration)
+        guard !app.draft.combines, app.draft.clips.count > 1 else { return length }
+        let home = app.draft.clips.firstIndex { $0.id == app.draft.hookHomes?[hook.id] } ?? 0
+        return "\(length) · for clip \(home + 1)"
+    }
+
     private func row(_ number: Int, _ hook: JobClip) -> some View {
         HStack(spacing: 0) {
             Button { playing = PreviewRequest(title: "Hook \(number)", clips: [(app.original(hook.asset), hook.selection)], shape: app.draft.clips.first?.shape ?? .vertical) } label: {
-                RowLabel(token: Token("play.fill", tint: .peach), title: "Hook \(number)", detail: TimeText.clock(hook.selection.duration)) { EmptyView() }
+                RowLabel(token: Token("play.fill", tint: .peach), title: "Hook \(number)", detail: detail(hook)) { EmptyView() }
             }
             .buttonStyle(.press).accessibilityLabel("Play hook \(number)")
-            Button("Remove hook \(number)", systemImage: "xmark.circle.fill") { withAnimation(.trimQuick) { app.removeDraftHook(hook.id) } }
+            Button("Remove hook \(number)", systemImage: "xmark.circle.fill") { erasing = .hook(hook.id) }
                 .labelStyle(.iconOnly).foregroundStyle(Palette.dim).frame(minWidth: 44, minHeight: 44)
         }
         .rowLine()

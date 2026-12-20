@@ -13,8 +13,7 @@ struct ExportScreen: View {
     @State private var task: Task<Void, Never>?
     @State private var quality = SaveQuality.standard
     @State private var offered: [(quality: SaveQuality, size: CGSize)] = []
-    /// The same edit can be saved again in another quality.
-    @State private var wantsAnother = false
+    @State private var hasPickedQuality = false
     @State private var belowHeight: CGFloat = 190
 
     var body: some View {
@@ -42,6 +41,7 @@ struct ExportScreen: View {
                 // The sample is too small to have anything to choose from.
                 if UserDefaults.standard.bool(forKey: "TrimPretendSharp") { offered = SaveQuality.allCases.map { ($0, CGSize(width: $0.side, height: $0.side * 16 / 9)) } }
                 #endif
+                if !hasPickedQuality, let saved = project.exports.last(where: { isSaved($0, project) }) { quality = Self.quality(of: saved) }
                 if !offered.contains(where: { $0.quality == quality }) { quality = .standard }
             }
         }
@@ -79,7 +79,7 @@ struct ExportScreen: View {
                 MenuRow(token: Token("sparkles.tv"), title: "Quality",
                         detail: "\(quality == .standard ? "Recommended · about" : "About") \(megabytes(quality, project))",
                         choice: offered.first { $0.quality == quality }.map { short($0.quality, $0.size) } ?? "", id: "quality") {
-                    Picker("Quality", selection: Binding { quality } set: { quality = $0; wantsAnother = true }) {
+                    Picker("Quality", selection: Binding { quality } set: { (quality, hasPickedQuality) = ($0, true) }) {
                         ForEach(offered.reversed(), id: \.quality) { choice in
                             Text(name(choice.quality, choice.size)).tag(choice.quality)
                         }
@@ -113,7 +113,7 @@ struct ExportScreen: View {
                     .accessibilityElement().accessibilityLabel("Saving").accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
                 Text(progress < 0.97 ? "Making your video…" : "Checking the file…").trimType(.small).foregroundStyle(Palette.dim)
                 Button("Cancel") { task?.cancel() }.buttonStyle(.soft)
-            } else if !wantsAnother, let saved = savedExport(project) {
+            } else if let saved = savedExport(project) {
                 Button("See saved version") { app.path.append(.saved(id, saved.id)) }.buttonStyle(.primary)
             } else {
                 let hasProblem = project.briefResults.contains(where: \.needsAttention)
@@ -133,12 +133,15 @@ struct ExportScreen: View {
         return offered.first { $0.quality == quality }.map { "\(length) · \(short(quality, $0.size))" } ?? length
     }
 
-    /// Nil when this exact edit hasn't been saved, or its file has gone.
+    private static func quality(of record: ExportRecord) -> SaveQuality { record.quality.flatMap(SaveQuality.init) ?? .standard }
+
+    private func isSaved(_ record: ExportRecord, _ project: ProjectDocument) -> Bool {
+        record.revisionID == project.version.currentRevisionID && FileManager.default.fileExists(atPath: app.storage.export(record, of: id).path)
+    }
+
+    /// Nil when this exact edit hasn't been saved in this quality, or its file has gone.
     private func savedExport(_ project: ProjectDocument) -> ExportRecord? {
-        project.exports.last { record in
-            record.revisionID == project.version.currentRevisionID
-                && FileManager.default.fileExists(atPath: app.storage.export(record, of: id).path)
-        }
+        project.exports.last { isSaved($0, project) && Self.quality(of: $0) == quality }
     }
 
     private func captions(_ project: ProjectDocument) -> Binding<Bool> {
@@ -156,6 +159,7 @@ struct ExportScreen: View {
     private func save(_ project: ProjectDocument) {
         let plan = app.plan(for: project)
         let revision = project.version.currentRevisionID
+        let quality = quality
         let file = freeName(for: project)
         work = .rendering(0)
         UIApplication.shared.isIdleTimerDisabled = true
@@ -170,13 +174,13 @@ struct ExportScreen: View {
                     Task { @MainActor in if case .rendering(let now) = work, progress > now { work = .rendering(progress) } }
                 }
                 guard var latest = app.project(id) else { return }
-                try latest.recordExport(revision: revision, fileName: made.url.lastPathComponent, duration: made.duration, date: Date())
+                try latest.recordExport(revision: revision, fileName: made.url.lastPathComponent, duration: made.duration, date: Date(), quality: quality.rawValue)
                 guard app.save(latest), let record = latest.exports.last else {
                     work = .failed("Your iPhone is out of storage. Free some space and try again.")
                     return
                 }
                 Feedback.send(.saved)
-                (work, wantsAnother) = (.ready, false)
+                work = .ready
                 app.path = [.editor(id), .saved(id, record.id)]
             } catch is CancellationError {
                 work = .ready
@@ -190,7 +194,9 @@ struct ExportScreen: View {
     /// A saved file is never written over, even when an undo brings back the same name.
     private func freeName(for project: ProjectDocument) -> URL {
         let folder = app.storage.exportFolder(id)
-        let name = project.exportFileName(handle: app.preferences.fileHandle)
+        var name = project.exportFileName(handle: app.preferences.fileHandle)
+        // Two files of the same edit have to be told apart.
+        if quality != .standard, let size = offered.first(where: { $0.quality == quality })?.size { name = name.replacingOccurrences(of: ".mp4", with: "-\(short(quality, size)).mp4") }
         let taken = Set(project.exports.map(\.fileName))
         func isFree(_ name: String) -> Bool {
             !taken.contains(name) && !FileManager.default.fileExists(atPath: folder.appending(path: name).path)

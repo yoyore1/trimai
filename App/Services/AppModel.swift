@@ -19,6 +19,17 @@ struct Draft: Codable, Equatable {
     var language: String?
     /// Other first lines that were filmed right after it.
     var hooks: [JobClip]?
+    /// Which video each hook was filmed for.
+    var hookHomes: [AssetID: AssetID]?
+
+    /// The hooks that belong with these clips. One without a video of its own goes with the first.
+    func hooks(for batch: [Clip], isFirst: Bool) -> [JobClip]? {
+        let mine = (hooks ?? []).filter { hook in
+            guard let home = hookHomes?[hook.id], clips.contains(where: { $0.id == home }) else { return isFirst }
+            return batch.contains { $0.id == home }
+        }
+        return mine.isEmpty ? nil : mine
+    }
 
     var spans: [SourceSpan] { clips.map(\.job.span) + (hooks ?? []).map(\.span) }
     var duration: MediaTime { (clips.map(\.job) + (hooks ?? [])).reduce(.zero) { $0 + $1.selection.duration } }
@@ -264,9 +275,22 @@ final class AppModel {
         return (try? FileManager.default.copyItem(at: url, to: original(asset))) != nil
     }
 
+    @ObservationIgnored private var arrivals = 0
+    @ObservationIgnored private var owesTidying = false
+
+    /// Call before footage is copied in, and `doneAdding` once something needs it. Nothing is tidied away in between.
+    func startAdding() { arrivals += 1 }
+    func doneAdding() {
+        arrivals -= 1
+        if arrivals == 0, owesTidying { tidyOriginals() }
+    }
+
     /// Removes footage that no project, deleted project, job or draft needs.
     private func tidyOriginals() {
         guard unreadable.isEmpty else { return }
+        // Something that's still being added isn't part of anything yet.
+        guard arrivals == 0 else { return owesTidying = true }
+        owesTidying = false
         var needed = Set((projects + deleted).flatMap(\.material.assets).map(\.fileName))
         for project in projects + deleted { needed.formUnion(project.insertedFiles) }
         needed.formUnion(queue.jobs.flatMap(\.files).map(\.asset.fileName))
@@ -295,6 +319,8 @@ final class AppModel {
     }
 
     func addToDraft(_ url: URL, origin: SourceAsset.Origin, marks: [MediaTime] = []) async throws {
+        startAdding()
+        defer { doneAdding() }
         let (asset, info) = try await ClipImporter.keep(url, in: storage.originals, origin: origin)
         guard !draft.clips.contains(where: { $0.id == asset.id }) else { return }
         draft.clips.append(Draft.Clip(job: JobClip(asset: asset, marks: marks), shape: info.naturalShape))
@@ -302,9 +328,12 @@ final class AppModel {
 
     /// Another first line for the video that was just filmed. It isn't a clip of its own.
     func addHookToDraft(_ url: URL) async throws {
+        startAdding()
+        defer { doneAdding() }
         let (asset, _) = try await ClipImporter.keep(url, in: storage.originals, origin: .pickup)
         guard !((draft.hooks ?? []) + draft.clips.map(\.job)).contains(where: { $0.id == asset.id }) else { throw AlreadyHere() }
         draft.hooks = (draft.hooks ?? []) + [JobClip(asset: asset)]
+        if let video = draft.clips.last { draft.hookHomes = (draft.hookHomes ?? [:]).merging([asset.id: video.id]) { $1 } }
     }
 
     func removeDraftHook(_ id: AssetID) {
@@ -314,7 +343,7 @@ final class AppModel {
     }
 
     func discardDraftClips() {
-        (draft.clips, draft.hooks) = ([], nil)
+        (draft.clips, draft.hooks, draft.hookHomes) = ([], nil, nil)
         tidyOriginals()
     }
 
@@ -380,7 +409,7 @@ final class AppModel {
             var style = preferences.style
             if clips.contains(where: { $0.shape == .original }) { style.shape = .original }
             return ProcessingJob(title: title, clips: clips.map(\.job), script: draft.script, brief: draft.brief, style: style,
-                                 language: language, hooks: index == 0 ? draft.hooks : nil)
+                                 language: language, hooks: draft.hooks(for: clips, isFirst: index == 0))
         }
         for job in jobs {
             try reserve(job.id.rawValue, job.spans)
@@ -537,8 +566,17 @@ final class AppModel {
 
     /// Its minutes count like any other footage.
     private func add(_ url: URL, to id: ProjectID, _ change: (inout ProjectDocument, SourceAsset, [SourceSegment]) throws -> Void) async throws {
+        startAdding()
+        defer { doneAdding() }
         let (asset, _) = try await ClipImporter.keep(url, in: storage.originals, origin: .pickup)
-        guard project(id)?.material.asset(asset.id) == nil else { throw AlreadyHere() }
+        if var known = project(id), known.material.asset(asset.id) != nil {
+            // It was undone, or another version has it. Its words are known, so it only has to join the cut again.
+            guard !known.isUsing(asset.id) else { throw AlreadyHere() }
+            if known.isCurrentRevisionSaved { try known.makeVersion() }
+            try change(&known, asset, known.lines(of: asset.id))
+            guard save(known) else { throw ImportError.noSpace }
+            return
+        }
         let span = SourceSpan(fingerprint: asset.fingerprint, range: MediaRange(start: .zero, end: asset.duration))
         let ticket = "pickup-\(asset.id)"
         try reserve(ticket, [span])

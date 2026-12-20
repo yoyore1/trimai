@@ -205,6 +205,8 @@ final class LookTests: XCTestCase {
         phone.snap("smaller file")
         phone.tap("save-version")
         phone.find("saved-title", within: 120)
+        phone.settle(1)
+        phone.snap("saved")
     }
 
     /// Films a video and then another hook, with a pretend camera, and follows both into a first cut.

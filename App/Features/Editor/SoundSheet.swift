@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import TrimCore
@@ -88,14 +89,22 @@ struct SoundSheet: View {
     private func add(title: String, _ load: @escaping () async throws -> Insert.File) {
         (isAdding, problem) = (true, nil)
         let start = editor.player.time
+        editor.app.startAdding()
         Task {
-            defer { (isAdding, picked) = (false, nil) }
+            defer { (isAdding, picked) = (false, nil); editor.app.doneAdding() }
             do {
                 let file = try await load()
                 guard let length = file.duration else { return }
                 let sound = AddedSound(title: title, kind: .file, file: file, at: editor.soundPoint(at: start), length: length)
                 if editor.apply([.setAddedSound(sound)], "Added a sound") { editor.sheet = .oneSound(sound.id) }
-            } catch { problem = (error as? ImportError) == .copyProtected ? "That sound is copy-protected, so it can’t be used." : "No sound could be read from that. Try another one." }
+            } catch {
+                problem = switch error as? ImportError {
+                case .copyProtected: "That sound is copy-protected, so it can’t be used."
+                case .noSpace: "Your iPhone is out of storage. Free some space and try again."
+                case .tooShort: "That sound is too short to use."
+                case .missing, .unreadable, nil: "No sound could be read from that. Try another one."
+                }
+            }
         }
     }
 
@@ -118,6 +127,8 @@ struct AddedSoundSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: AddedSound?
     @State private var start = 0.0
+    /// Where the slider was before anybody touched it.
+    @State private var settled = 0.0
 
     var body: some View {
         SheetPage(title: draft?.title ?? "Sound") {
@@ -147,6 +158,7 @@ struct AddedSoundSheet: View {
         .onAppear {
             draft = editor.state.sounds?.first { $0.id == id }
             start = editor.state.placedSounds(in: editor.material).first { $0.item.id == id }?.range.start.seconds ?? 0
+            settled = start
         }
         .onDisappear(perform: save)
     }
@@ -157,8 +169,8 @@ struct AddedSoundSheet: View {
 
     private func save() {
         guard var sound = draft, let old = editor.state.sounds?.first(where: { $0.id == id }) else { return }
-        let was = editor.state.placedSounds(in: editor.material).first { $0.item.id == id }?.range.start.seconds
-        if was.map({ abs($0 - start) > 0.05 }) ?? true { sound.at = editor.soundPoint(at: start) }
+        // Only looking at a sound never moves it, even when the part it belongs to was cut.
+        if abs(settled - start) > 0.05 { (sound.at, settled) = (editor.soundPoint(at: start), start) }
         if sound != old { editor.apply([.setAddedSound(sound)], "Changed a sound", feedback: nil) }
     }
 }
@@ -171,10 +183,11 @@ struct VoiceoverSheet: View {
     @State private var start = 0.0
     @State private var problem: String?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let isRecording = voice.phase == .recording
-        SheetPage(title: "Voiceover") {
+        SheetPage(title: "Voiceover", isBusy: isRecording || voice.phase == .finishing) {
             ZStack {
                 Palette.surround
                 PlayerSurface(player: player.player)
@@ -189,6 +202,9 @@ struct VoiceoverSheet: View {
                 Text(isRecording ? "Recording. Your video plays without its sound." : "Your voice starts at \(TimeText.clock(start)). The video stays silent while you talk.")
                     .trimType(.small).foregroundStyle(Palette.dim).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 10)
                 if let problem { Notice(text: problem).padding(.top, 10) }
+                if voice.hasUnsaved, voice.phase == .ready {
+                    Button("Save my recording") { problem = nil; Task { await keep() } }.buttonStyle(.soft).padding(.top, 10)
+                }
                 Button {
                     if isRecording { Task { await finish() } } else { problem = nil; Task { await voice.record(over: player, from: start) } }
                 } label: {
@@ -202,7 +218,6 @@ struct VoiceoverSheet: View {
                 .accessibilityLabel(isRecording ? "Stop recording" : "Start recording").accessibilityIdentifier("record-voice")
             }
         }
-        .interactiveDismissDisabled(isRecording || voice.phase == .finishing)
         .onAppear {
             start = editor.player.time >= editor.timeline.duration.seconds - 0.5 ? 0 : editor.player.time
             player.load(editor.plan(for: editor.state), at: start)
@@ -212,21 +227,53 @@ struct VoiceoverSheet: View {
             if isRecording, player.time >= player.duration - 0.05 { Task { await finish() } }
         }
         .onChange(of: voice.phase) { if voice.phase == .failed { problem = "The microphone couldn’t start. Close other apps that use it and try again." } }
+        // A call, Siri or leaving the app stops the microphone. What was said until then is kept, once the app is back on screen.
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
+            guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
+            halt()
+        }
+        .onChange(of: scenePhase) { if scenePhase == .background { halt() } else { finishHalted() } }
         .onDisappear { player.pause(); voice.cancel() }
+    }
+
+    private func halt() {
+        guard voice.phase == .recording else { return }
+        player.pause()
+        voice.halt()
+        finishHalted()
+    }
+
+    private func finishHalted() {
+        if voice.isHalted, voice.phase == .recording, scenePhase == .active { Task { await finish() } }
     }
 
     private func finish() async {
         player.pause()
         guard voice.phase == .recording else { return }
-        guard let made = await voice.stop(keepingIn: editor.app.storage.originals), let all = made.file.duration else {
-            problem = "That was too short to keep. Try again."
+        voice.stop()
+        await keep()
+    }
+
+    private func keep() async {
+        editor.app.startAdding()
+        defer { editor.app.doneAdding() }
+        let made: (file: Insert.File, from: MediaTime)
+        do { made = try await voice.keep(in: editor.app.storage.originals) } catch {
+            problem = switch error as? ImportError {
+            case .tooShort: "That was too short to keep. Try again."
+            case .noSpace: "Your iPhone is out of storage. Free some space, then save your recording."
+            default: "Your recording couldn’t be saved yet. Try once more."
+            }
             return
         }
+        guard let all = made.file.duration else { return }
         let sound = AddedSound(title: "Voiceover", kind: .voiceover, file: made.file, from: made.from, at: editor.soundPoint(at: start), length: all - made.from)
+        let wasHalted = voice.isHalted
         guard editor.apply([.setAddedSound(sound)], "Recorded a voiceover") else { return }
+        voice.cancel()
         editor.sheet = nil
         editor.player.scrub(to: start)
-        editor.app.say("Your voiceover is in. Tap play to hear it.")
+        editor.app.say(wasHalted ? "Recording stopped early. What you said before that is in." : "Your voiceover is in. Tap play to hear it.")
     }
 }
 
