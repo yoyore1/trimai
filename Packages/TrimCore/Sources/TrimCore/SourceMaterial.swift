@@ -53,9 +53,11 @@ public struct SourceSegment: Hashable, Codable, Sendable {
     /// For a pause, the whole quiet stretch from the last sound before it to the next one after it. Part of it belongs to the lines
     /// on either side. Projects made before this was measured don't have it, and keep the pauses they had.
     public let quiet: MediaRange?
+    /// Why the first cut of a hook left this out. Nil stays in. Footage that started the project keeps this in its first edit instead.
+    public let leftOut: CutReason?
 
     public init(id: SegmentID, assetID: AssetID, range: MediaRange, kind: Kind, title: String,
-                words: [Word] = [], attachedTo: SegmentID? = nil, quiet: MediaRange? = nil) {
+                words: [Word] = [], attachedTo: SegmentID? = nil, quiet: MediaRange? = nil, leftOut: CutReason? = nil) {
         self.id = id
         self.assetID = assetID
         self.range = range
@@ -64,6 +66,7 @@ public struct SourceSegment: Hashable, Codable, Sendable {
         self.words = words
         self.attachedTo = attachedTo
         self.quiet = quiet
+        self.leftOut = leftOut
     }
 
     public var transcript: String { words.map(\.text).joined(separator: " ") }

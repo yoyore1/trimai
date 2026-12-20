@@ -51,6 +51,11 @@ extension EditState {
     /// The new hook on screen, if there is one.
     public var chosenHook: FilmedHook? { hooks.flatMap { hooks in hooks.filmed.first { $0.id == hooks.chosen } } }
 
+    /// What a hook plays, without what was cut from it.
+    public func played(of hook: HookID) -> [SegmentID] {
+        (hooks?.filmed.first { $0.id == hook }?.segments ?? []).filter { edits[$0]?.choice != .removed }
+    }
+
     func filmedHook(with id: SegmentID) -> FilmedHook? { hooks?.filmed.first { $0.segments.contains(id) } }
 
     /// What the new hook hides from one moment.
@@ -196,6 +201,27 @@ extension EditState {
     }
 }
 
+extension FirstCut {
+    /// This cut as a hook for another video: its lines, the pauses between them, and what was left out, which can still be brought back.
+    public var hook: [SourceSegment] {
+        let kept = Set(state.timeline(in: material).segmentIDs)
+        let end = material.segments.last { kept.contains($0.id) && $0.kind == .speech }?.range.end
+        let parts = material.segments.map { part -> SourceSegment in
+            let reason: CutReason? = if let end, part.kind != .speech, part.range.start >= end {
+                // The video goes on right after the last line, so what's filmed there is a hand reaching for the phone.
+                .deadAir
+            } else if part.kind == .silence {
+                state.edits[part.id]?.reason
+            } else {
+                kept.contains(part.id) ? nil : state.edits[part.id]?.reason ?? .restart
+            }
+            return SourceSegment(id: part.id, assetID: part.assetID, range: part.range, kind: part.kind, title: part.title, words: part.words,
+                                 quiet: part.quiet, leftOut: reason)
+        }
+        return parts
+    }
+}
+
 extension ProjectDocument {
     /// Adds a newly filmed first line beside the ones there are. What plays doesn't change until somebody picks it.
     @discardableResult
@@ -206,14 +232,21 @@ extension ProjectDocument {
             hooks.filmed.append(FilmedHook(id: id, segments: segments.map(\.id)))
             state.hooks = hooks
             state.order.insert(contentsOf: segments.map { .segment($0.id) }, at: 0)
-            for segment in segments { state.edits[segment.id] = SegmentEdit(choice: .kept, author: .creator) }
+            for segment in segments {
+                if let reason = segment.leftOut {
+                    state.edits[segment.id] = SegmentEdit(choice: .removed, author: .automatic, reason: reason)
+                } else if segment.kind != .silence {
+                    // Pauses follow the pace, like everywhere else.
+                    state.edits[segment.id] = SegmentEdit(choice: .kept, author: .creator)
+                }
+            }
             // Decided once. After that the marked lines are the creator’s.
             if hooks.filmed.count == 1 {
                 let lines = state.suggestedHook(in: material)
                 state.hooks?.replaced = lines
             }
             let replaced = state.hooks?.replaced ?? []
-            let repeated = state.repeated(by: segments, after: replaced, in: material)
+            let repeated = state.repeated(by: segments.filter { $0.leftOut == nil }, after: replaced, in: material)
             if !repeated.isEmpty, let index = state.hooks?.filmed.firstIndex(where: { $0.id == id }) { state.hooks?.filmed[index].replaces = replaced + repeated }
         }
         return id
@@ -232,7 +265,7 @@ extension SourceMaterial {
     public func words(of hook: HookChoice, in state: EditState) -> String? {
         let said: String = switch hook {
         case .take(let take): transcript(ofTake: take)
-        case .filmed(let id): (state.hooks?.filmed.first { $0.id == id }?.segments ?? []).compactMap(segment).map(\.transcript).filter { !$0.isEmpty }.joined(separator: " ")
+        case .filmed(let id): state.played(of: id).compactMap(segment).map(\.transcript).filter { !$0.isEmpty }.joined(separator: " ")
         case .first:
             state.hookCandidates(in: self).filter { candidate in (state.hooks?.replaced ?? state.suggestedHook(in: self)).contains(candidate.line) }
                 .map(\.text).joined(separator: " ")

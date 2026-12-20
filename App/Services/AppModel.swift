@@ -518,11 +518,7 @@ final class AppModel {
             self?.running?.task.cancel()
         }
         let (analyst, storage, locale) = (self.analyst, self.storage, self.locale(job.language))
-        #if DEBUG
-        let picker: (any LinePicking)? = OnlinePicker.ready
-        #else
-        let picker: (any LinePicking)? = nil
-        #endif
+        let picker = self.picker
         let task = Task { [weak self] in
             let result: Result<ProjectDocument, Error>
             do {
@@ -591,6 +587,15 @@ final class AppModel {
         Task { await plans.refresh() }
     }
 
+    /// Chooses which lines stay. Nil leaves it to our own rules.
+    private var picker: (any LinePicking)? {
+        #if DEBUG
+        return OnlinePicker.ready
+        #else
+        return nil
+        #endif
+    }
+
     /// Understands requests the phone's own Pip doesn't. Nil when there's none to ask.
     var thinker: (any PipThinking)? {
         #if DEBUG
@@ -605,16 +610,19 @@ final class AppModel {
 
     /// Adds a newly filmed line to a project.
     func addPickup(_ url: URL, to id: ProjectID, after anchor: SegmentID?) async throws {
-        try await add(url, to: id) { try $0.addPickup($1, segments: $2, after: anchor) }
+        let analyst = analyst
+        try await add(url, to: id) { try await analyst.pickup($0, url: $1, locale: $2) } joining: { try $0.addPickup($1, segments: $2, after: anchor) }
     }
 
-    /// Adds another first line beside the ones there are. The cut doesn't change until somebody picks it.
+    /// Cuts another first line like a whole video and adds it beside the ones there are. The video's cut doesn't change until somebody picks it.
     func addHook(_ url: URL, to id: ProjectID) async throws {
-        try await add(url, to: id) { try $0.addHook($1, segments: $2) }
+        let (analyst, picker) = (analyst, picker)
+        try await add(url, to: id) { try await analyst.hook($0, url: $1, locale: $2, picker: picker) } joining: { try $0.addHook($1, segments: $2) }
     }
 
     /// Its minutes count like any other footage.
-    private func add(_ url: URL, to id: ProjectID, _ change: (inout ProjectDocument, SourceAsset, [SourceSegment]) throws -> Void) async throws {
+    private func add(_ url: URL, to id: ProjectID, cutting cut: (SourceAsset, URL, Locale) async throws -> [SourceSegment],
+                     joining change: (inout ProjectDocument, SourceAsset, [SourceSegment]) throws -> Void) async throws {
         startAdding()
         defer { doneAdding() }
         let (asset, _) = try await ClipImporter.keep(url, in: storage.originals, origin: .pickup)
@@ -630,7 +638,7 @@ final class AppModel {
         let ticket = "pickup-\(asset.id)"
         try reserve(ticket, [span])
         do {
-            let lines = try await analyst.pickup(asset, url: original(asset), locale: locale(project(id)?.language))
+            let lines = try await cut(asset, original(asset), locale(project(id)?.language))
             guard var project = project(id) else { throw ProjectStoreError.notFound(id) }
             if project.isCurrentRevisionSaved { try project.makeVersion() }
             try change(&project, asset, lines)

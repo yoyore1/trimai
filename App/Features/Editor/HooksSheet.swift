@@ -80,7 +80,7 @@ struct HooksSheet: View {
         func whole(_ ids: [SegmentID]) -> [HookLine] { ids.compactMap(editor.material.segment).map { HookLine(asset: $0.assetID, range: $0.range) } }
         switch hook {
         case .take(let take): return whole(editor.material.line(ofTake: take).map(\.id))
-        case .filmed(let id): return whole(editor.state.hooks?.filmed.first { $0.id == id }?.segments ?? [])
+        case .filmed(let id): return whole(editor.state.played(of: id))
         case .first:
             let marked = editor.state.hooks?.replaced ?? []
             return marked.isEmpty ? editor.state.suggestedHook(in: editor.material) : marked

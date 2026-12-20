@@ -19,19 +19,29 @@ public struct FootageAnalyst: Sendable {
         for clip in job.clips { evidence.append(try await self.evidence(for: clip, url: originals(clip.asset), locale, onStage)) }
         await onStage(.cutting)
         try Task.checkCancellation()
-        var choice: LineChoice?
-        if let picker {
-            let lines = FirstCutBuilder.lines(in: evidence)
-            if lines.count > 1 { choice = await picker.choice(for: lines) }
-            try Task.checkCancellation()
-        }
+        let choice = try await choice(for: evidence, picker)
         let cut = try FirstCutBuilder.build(evidence, script: job.script, style: job.style, brief: job.brief, choice: choice)
         var project = try ProjectDocument(id: job.id, title: job.title, material: cut.material, firstCut: cut.state, createdAt: job.createdAt, language: job.language)
         // The same recording can't be in a project twice.
         for hook in job.hooks ?? [] where project.material.asset(hook.asset.id) == nil {
-            try project.addHook(hook.asset, segments: try await pickup(hook.asset, url: originals(hook.asset), locale: locale))
+            try project.addHook(hook.asset, segments: try await self.hook(hook.asset, url: originals(hook.asset), locale: locale, picker: picker))
         }
         return project
+    }
+
+    private func choice(for evidence: [ClipEvidence], _ picker: (any LinePicking)?) async throws -> LineChoice? {
+        guard let picker else { return nil }
+        let lines = FirstCutBuilder.lines(in: evidence)
+        let choice = lines.count > 1 ? await picker.choice(for: lines) : nil
+        try Task.checkCancellation()
+        return choice
+    }
+
+    /// Another first line, cut the same way as a whole video: dead air, long pauses, false starts and extra tries go.
+    public func hook(_ asset: SourceAsset, url: URL, locale: Locale = .current, picker: (any LinePicking)? = nil) async throws -> [SourceSegment] {
+        let evidence = [try await evidence(for: JobClip(asset: asset), url: url, locale, { _ in })]
+        let cut = try FirstCutBuilder.build(evidence, choice: try await choice(for: evidence, picker))
+        return cut.hook
     }
 
     /// The new lines in a short extra recording, ready to drop into a project that already exists.

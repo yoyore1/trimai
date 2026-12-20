@@ -141,6 +141,37 @@ extension ProjectDocument {
         #expect(answer.proposal.operations == [.chooseHook(id)])
     }
 
+    /// Quiet at both ends, a first try that breaks off, a long pause, and a hand that reaches for the phone.
+    @Test func aNewHookIsCutLikeAWholeVideo() throws {
+        var take = Take(startsAt: 3000)
+        take.say("Stop buying", then: 900)
+        take.say("Stop buying serums until you hear this.", then: 2500)
+        let last = take.say("Most of them are just water.", then: 4000)
+        let after = MediaRange(start: last.end, end: take.duration)
+        let evidence = take.evidence(id: "new", motion: [busy(after)])
+        let segments = try FirstCutBuilder.build([evidence]).hook
+        var project = try chat()
+        let id = try project.addHook(evidence.asset, segments: segments)
+        #expect(project.material.words(of: .filmed(id), in: project.state) == "Stop buying serums until you hear this. Most of them are just water.")
+        try project.apply([.chooseHook(id)], summary: "Hook 2")
+        #expect(project.said == "Stop buying serums until you hear this. Most of them are just water. My cousin got married. It works in days. Link is down below.")
+        let hook = project.timeline.clips.filter { $0.assetID == "new" }
+        // A third of a second before the first word, and nothing after the last one.
+        let first = try #require(project.timeline.keptWords(in: project.material).first?.range.start)
+        #expect(first.seconds > 0.2 && first.seconds < 0.4)
+        #expect(hook.allSatisfy { $0.source.end <= last.end + .milliseconds(400) })
+        let spoken = hook.reduce(0) { $0 + $1.duration.seconds }
+        #expect(spoken < 5, "\(spoken) seconds")
+        // What was left out is still there to bring back, also after the hook was undone and added again.
+        let left = try #require(segments.first { $0.leftOut != nil && $0.transcript == "Stop buying" })
+        try project.apply(project.state.bringingBack(left.id, in: project.material), summary: "Back")
+        #expect(project.said.hasPrefix("Stop buying Stop buying"))
+        while project.state.hooks != nil { try project.undo() }
+        #expect(project.lines(of: "new") == segments)
+        try project.validate()
+        #expect(try JSONDecoder().decode(ProjectDocument.self, from: JSONEncoder().encode(project)) == project)
+    }
+
     @Test func aPickupAndAnotherVersionStillWork() throws {
         var project = try chat()
         let (asset, segments) = film("Stop buying serums.")
