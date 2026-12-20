@@ -13,7 +13,8 @@ import TrimCore
         #expect(UIFont(name: font.name, size: 17)?.fontName == font.name)
     }
 
-    @Test(arguments: ["TrimPip", "TrimPipDirector", "TrimPipCoffee", "TrimPipWave", "TrimPipPhone", "TrimPipSleep", "TrimCue", "TrimScout", "TrimWordmark"])
+    @Test(arguments: ["TrimPip", "TrimPipDirector", "TrimPipCoffee", "TrimCue",
+                      "TrimPipDirectorBody", "TrimPipDirectorPart", "TrimPipDirectorFront", "TrimPipWaveBody", "TrimPipWavePart", "TrimPipCoffeeBody", "TrimPipCoffeePart", "TrimPipPhoneBody", "TrimPipPhonePart", "TrimPipPhoneFront", "TrimPipSleep", "TrimScout", "TrimWordmark"])
     func imageExists(name: String) {
         #expect(UIImage(named: name) != nil)
     }
