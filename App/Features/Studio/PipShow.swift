@@ -4,6 +4,7 @@ import TrimCore
 /// Pip on the home screen. He's never quite still: he breathes and sways, and every few seconds he does something, never the same
 /// thing twice in a row. A tap gets another one at once. With motion off he sits still with his coffee.
 struct PipShow: View {
+    private enum Eyes { case open, happy, shut, wide }
     private enum Look: CaseIterable { case wave, director, coffee, phone, sleep }
 
     /// Sizes and places are shares of his own.
@@ -23,7 +24,12 @@ struct PipShow: View {
         var dream = 0.0
         var typing = 0.0
         var jolt = 0.0
-        /// Only with his coffee: his beak around the straw, and his eyes after it.
+        /// The bubble he blows in his sleep, and the bang when it's gone.
+        var snore = 0.0
+        var pop = 0.0
+        var eyes = Eyes.open
+        var isShut = false
+        /// With his coffee: his beak around the straw, and his eyes after it. Asleep: up for a moment.
         var isSipping = false
         var isAwake = false
     }
@@ -70,11 +76,12 @@ struct PipShow: View {
     }
 
     private func figure(_ side: CGFloat, _ time: Double) -> some View {
-        picture(side)
+        picture(side, time)
             .frame(width: side, height: side)
             .rotationEffect(.degrees(look == .coffee ? 5 : 0))
             .shadow(color: Color(hex: 0x873711).opacity(0.1), radius: 4, y: 5)
-            .overlay { SnapLines(share: pose.snap).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).opacity(pose.snap > 0 ? 1 - pose.snap : 0) }
+            .overlay { SnapLines(share: pose.snap, centre: look == .wave ? UnitPoint(x: 0.17, y: 0.3) : UnitPoint(x: 0.76, y: 0.5), start: look == .wave ? 0.14 : 0.07,
+                                 angles: look == .wave ? [-175, -135, -95, -55] : [-100, -65, -30, 5]).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).opacity(pose.snap > 0 ? 1 - pose.snap : 0) }
             .overlay {
                 SnapLines(share: pose.jolt, centre: UnitPoint(x: 0.42, y: 0.3), start: 0.33, angles: [-172, -142, -112, -68, -38])
                     .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).opacity(pose.jolt > 0 ? 1 - pose.jolt : 0)
@@ -86,23 +93,25 @@ struct PipShow: View {
             .scaleEffect(x: pose.turn * (1 - pose.stretch), y: 1 + pose.stretch, anchor: .bottom)
             .rotationEffect(.degrees(pose.tilt), anchor: .bottom)
             .offset(x: side * pose.x, y: side * pose.height)
-            .overlay { dreams(side) }
+            .overlay { dreams(side, time) }
             .overlay { bubble(side, time) }
     }
 
     /// Him without the part that moves, the part on top, and whatever is in front of it.
-    @ViewBuilder private func picture(_ side: CGFloat) -> some View {
+    @ViewBuilder private func picture(_ side: CGFloat, _ time: Double) -> some View {
         switch look {
         case .director:
             ZStack {
                 layer("TrimPipDirectorBody")
+                face(time)
                 layer("TrimPipDirectorPart").rotationEffect(.degrees(15.3 * pose.part), anchor: UnitPoint(x: 0.486, y: 0.614))
                 layer("TrimPipDirectorFront")
             }
         case .wave:
             ZStack {
                 layer("TrimPipWaveBody")
-                layer("TrimPipWavePart").rotationEffect(.degrees(9 * pose.part), anchor: UnitPoint(x: 0.34, y: 0.51))
+                face(time)
+                layer("TrimPipWavePart").rotationEffect(.degrees(15 * pose.part), anchor: UnitPoint(x: 0.34, y: 0.51))
             }
         case .coffee:
             ZStack {
@@ -116,21 +125,46 @@ struct PipShow: View {
         case .phone:
             ZStack {
                 layer("TrimPipPhoneBody")
+                face(time)
                 layer("TrimPipPhonePart").rotationEffect(.degrees(4 * pose.part), anchor: UnitPoint(x: 0.37, y: 0.54))
                 layer("TrimPipPhoneFront").rotationEffect(.degrees(6 * pose.otherHand), anchor: UnitPoint(x: 0.76, y: 0.62))
             }
-        case .sleep: layer("TrimPipSleep")
+        case .sleep:
+            ZStack {
+                layer("TrimPipSleep")
+                if pose.isAwake { layer("TrimPipSleepAwake") }
+                Circle().fill(RadialGradient(colors: [.white.opacity(0.95), .white.opacity(0.35)], center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: side * 0.13))
+                    .overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1) }
+                    .frame(width: side * 0.2, height: side * 0.2).scaleEffect(max(pose.snore, 0.001), anchor: .leading)
+                    .position(x: side * 0.865, y: side * 0.49).opacity(pose.snore > 0 ? 1 : 0)
+                SnapLines(share: pose.pop, centre: UnitPoint(x: 0.86, y: 0.49), start: 0.06, angles: [-160, -110, -60, -10, 40, 90])
+                    .stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).opacity(pose.pop > 0 ? 1 - pose.pop : 0)
+            }
+        }
+    }
+
+    /// The beak and the eyes go over the three pictures where he stands. He blinks every few seconds.
+    @ViewBuilder private func face(_ time: Double) -> some View {
+        layer(pose.isShut ? "TrimPipFaceShut" : "TrimPipFaceOpen")
+        switch pose.eyes {
+        case .open: if isOn, time.truncatingRemainder(dividingBy: 3.4) < 0.13 { layer("TrimPipFaceBlink") }
+        case .happy: layer("TrimPipFaceHappy")
+        case .shut: layer("TrimPipFaceBlink")
+        case .wide: layer("TrimPipFaceWide")
         }
     }
 
     private func layer(_ name: String) -> some View { Image(name).resizable().scaledToFit() }
 
-    private func dreams(_ side: CGFloat) -> some View {
+    /// Big ones that grow as they float up from the top of his head, for as long as he sleeps.
+    private func dreams(_ side: CGFloat, _ time: Double) -> some View {
         ForEach(0..<3, id: \.self) { index in
-            let share = min(max(pose.dream * 3 - Double(index) * 0.6, 0), 1.8) / 1.8
-            Text("z").trimType(.bodyBold, size: 13 + CGFloat(index) * 4).foregroundStyle(Palette.ink.opacity(0.7))
-                .position(x: side * (0.16 - 0.05 * CGFloat(index)), y: side * (0.3 - 0.14 * CGFloat(index)) - side * 0.12 * share)
-                .opacity(share > 0 && share < 1 ? sin(share * .pi) : 0)
+            let share = (time / 2.8 + Double(index) / 3).truncatingRemainder(dividingBy: 1)
+            Text("Z").trimType(.bodyBold, size: 25).foregroundStyle(Palette.ink)
+                .shadow(color: .white, radius: 1).shadow(color: .white, radius: 1)
+                .scaleEffect(0.5 + 0.6 * share).rotationEffect(.degrees(12 * sin(share * 7)))
+                .position(x: side * (0.7 + 0.2 * share + 0.025 * sin(share * 8)), y: side * (0.17 - 0.24 * share))
+                .opacity(pose.dream * min(1, sin(share * .pi) * 1.8))
         }
     }
 
@@ -170,18 +204,40 @@ struct PipShow: View {
     private func act() async throws {
         switch look {
         case .director:
-            try await rest(0.4)
+            pose.isShut = true
+            try await rest(0.3)
+            try await to(0.2) { ($0.stretch, $0.tilt) = (0.03, -3) }
+            try await chat(3)
             try await clap()
+            try await hops(2)
             try await shuffle()
+            pose.eyes = .open
             try await to(0.35) { $0.part = 0 }
-            try await rest(0.7)
+            try await chat(2)
+            try await rest(0.3)
             try await clap()
+            try await hops(2)
             try await to(0.4) { $0.part = 0 }
+            pose.eyes = .open
         case .wave:
             for _ in 0..<2 {
-                for turn in 0..<5 { try await to(0.26) { $0.part = turn.isMultiple(of: 2) ? 0.8 : -0.7 } }
-                try await to(0.3) { $0.part = 0 }
-                try await rest(1.3)
+                // Down first, then up and out.
+                try await to(0.2) { ($0.stretch, $0.part) = (-0.07, -1) }
+                pose.eyes = .happy
+                pose.snap = 0.01
+                withAnimation(.easeOut(duration: 0.5)) { pose.snap = 1 }
+                try await to(0.14) { ($0.stretch, $0.height, $0.part) = (0.06, -0.06, 1) }
+                for turn in 0..<8 {
+                    let isOut = turn.isMultiple(of: 2)
+                    pose.isShut = !isOut
+                    try await to(0.17) { ($0.part, $0.tilt, $0.height, $0.stretch) = (isOut ? -1 : 1, isOut ? 3 : -3, isOut ? -0.03 : 0, 0) }
+                }
+                (pose.snap, pose.isShut) = (0, false)
+                try await to(0.2) { $0.part = 0 }
+                try await settle()
+                pose.eyes = .open
+                try await chat(3)
+                try await rest(0.8)
             }
         case .coffee:
             for _ in 0..<2 {
@@ -191,51 +247,105 @@ struct PipShow: View {
                 try await gulp(3)
                 // And then it hits him.
                 pose.isAwake = true
-                pose.jolt = 0.01
-                withAnimation(.easeOut(duration: 0.5)) { pose.jolt = 1 }
-                try await to(0.09) { ($0.stretch, $0.height, $0.tilt) = (0.08, -0.05, 0) }
-                try await settle()
-                pose.jolt = 0
-                for turn in 0..<10 { try await to(0.04) { $0.x = turn.isMultiple(of: 2) ? -0.007 : 0.007 } }
-                try await to(0.04) { $0.x = 0 }
+                try await startle()
                 try await gulp(2)
                 pose.isSipping = false
                 try await to(0.4) { $0.part = 0 }
-                for _ in 0..<2 {
-                    try await to(0.12) { $0.height = -0.045 }
-                    try await to(0.12) { $0.height = 0 }
-                }
-                try await settle()
+                try await hops(2)
                 try await rest(0.9)
                 pose.isAwake = false
                 try await rest(0.6)
             }
         case .phone:
-            try await rest(0.5)
-            try await to(0.2) { $0.tilt = -4 }
+            try await rest(0.4)
+            pose.eyes = .happy
+            try await to(0.2) { ($0.tilt, $0.stretch) = (-5, 0.03) }
+            try await rest(0.3)
             withAnimation(.easeOut(duration: 0.06)) { pose.flash = 1 }
             try await rest(0.08)
-            try await to(0.45) { $0.flash = 0 }
+            // A bit too bright.
+            (pose.eyes, pose.isShut) = (.shut, true)
+            withAnimation(.easeOut(duration: 0.45)) { pose.flash = 0 }
+            for turn in 0..<5 { try await to(0.1) { $0.tilt = turn.isMultiple(of: 2) ? 3 : -3 } }
             try await settle()
-            try await rest(0.4)
+            pose.eyes = .open
             try await to(0.2) { $0.typing = 1 }
             for burst in [9, 6, 10] {
                 for tap in 0..<burst {
-                    try await to(0.11) { ($0.part, $0.otherHand) = tap.isMultiple(of: 2) ? (-0.9, 0.5) : (0.4, -0.9) }
+                    try await to(0.11) { ($0.part, $0.otherHand, $0.tilt) = tap.isMultiple(of: 2) ? (-0.9, 0.5, 1) : (0.4, -0.9, -0.5) }
                 }
-                try await to(0.12) { ($0.part, $0.otherHand) = (0, 0) }
-                try await rest(0.4)
+                try await to(0.12) { ($0.part, $0.otherHand, $0.tilt) = (0, 0, 0) }
+                try await rest(0.35)
             }
             try await to(0.2) { $0.typing = 0 }
-        case .sleep:
-            withAnimation(.linear(duration: 4.8)) { pose.dream = 1 }
-            for _ in 0..<3 {
-                try await to(0.8) { $0.stretch = 0.03 }
-                try await to(0.8) { $0.stretch = -0.012 }
+            // Somebody wrote back something good.
+            (pose.eyes, pose.isShut) = (.wide, false)
+            try await startle()
+            try await rest(0.3)
+            pose.eyes = .happy
+            for turn in 0..<8 {
+                pose.isShut = !turn.isMultiple(of: 2)
+                try await to(0.12) { ($0.tilt, $0.height) = turn.isMultiple(of: 2) ? (-4, -0.04) : (4, 0) }
             }
-            pose.dream = 0
-            try await to(0.3) { $0.stretch = 0 }
+            (pose.eyes, pose.isShut) = (.open, false)
+            try await settle()
+        case .sleep:
+            withAnimation(.easeIn(duration: 0.5)) { pose.dream = 1 }
+            for size in [0.55, 0.8, 1.15] {
+                try await to(1) { ($0.stretch, $0.tilt, $0.snore) = (0.04, 1, size) }
+                try await to(1) { ($0.stretch, $0.tilt, $0.snore) = (-0.015, 4, size * 0.6) }
+            }
+            try await to(0.8) { ($0.stretch, $0.snore) = (0.05, 1.35) }
+            // It bursts, and he's wide awake for a moment.
+            (pose.snore, pose.pop, pose.dream, pose.isAwake) = (0, 0.01, 0, true)
+            withAnimation(.easeOut(duration: 0.4)) { pose.pop = 1 }
+            try await startle()
+            pose.pop = 0
+            try await rest(0.5)
+            for wait in [0.5, 0.7] {
+                pose.isAwake = false
+                try await rest(0.13)
+                pose.isAwake = true
+                try await rest(wait)
+            }
+            pose.isAwake = false
+            withAnimation(.easeIn(duration: 0.5)) { pose.dream = 1 }
+            for _ in 0..<2 {
+                try await to(1) { ($0.stretch, $0.tilt) = (-0.02, 4) }
+                try await to(1) { ($0.stretch, $0.tilt) = (0.035, 1) }
+            }
+            try await to(0.3) { ($0.stretch, $0.tilt, $0.dream) = (0, 0, 0) }
         }
+    }
+
+    /// His beak goes as if he's saying something.
+    private func chat(_ words: Int) async throws {
+        for _ in 0..<words {
+            pose.isShut = false
+            try await to(0.12) { $0.stretch = 0.02 }
+            pose.isShut = true
+            try await to(0.1) { $0.stretch = 0 }
+        }
+        pose.isShut = false
+    }
+
+    private func hops(_ count: Int) async throws {
+        for _ in 0..<count {
+            try await to(0.12) { $0.height = -0.045 }
+            try await to(0.12) { $0.height = 0 }
+        }
+        try await settle()
+    }
+
+    /// Up he goes, and then he shakes a little.
+    private func startle() async throws {
+        pose.jolt = 0.01
+        withAnimation(.easeOut(duration: 0.5)) { pose.jolt = 1 }
+        try await to(0.09) { ($0.stretch, $0.height, $0.tilt) = (0.08, -0.05, 0) }
+        try await settle()
+        pose.jolt = 0
+        for turn in 0..<10 { try await to(0.04) { $0.x = turn.isMultiple(of: 2) ? -0.007 : 0.007 } }
+        try await to(0.04) { $0.x = 0 }
     }
 
     private func gulp(_ count: Int) async throws {
@@ -247,10 +357,13 @@ struct PipShow: View {
 
     /// The stick lifts a little, then comes down.
     private func clap() async throws {
-        try await to(0.28) { ($0.part, $0.tilt) = (-0.25, -4) }
+        (pose.eyes, pose.isShut) = (.wide, true)
+        try await to(0.28) { ($0.part, $0.tilt, $0.stretch) = (-0.25, -5, 0.04) }
+        try await rest(0.12)
+        (pose.eyes, pose.isShut) = (.happy, false)
         pose.snap = 0.01
         withAnimation(.easeOut(duration: 0.4)) { pose.snap = 1 }
-        try await to(0.09) { ($0.part, $0.tilt, $0.stretch) = (1, 3, -0.04) }
+        try await to(0.09) { ($0.part, $0.tilt, $0.stretch) = (1, 4, -0.07) }
         try await settle()
         pose.snap = 0
     }
@@ -294,7 +407,7 @@ struct PipShow: View {
 
     private func wear(_ next: Look) {
         (look, pose.part, pose.otherHand) = (next, 0, 0)
-        (pose.isSipping, pose.isAwake) = (false, false)
+        (pose.isSipping, pose.isAwake, pose.eyes, pose.isShut) = (false, false, .open, false)
     }
 
     private func to(_ seconds: Double, _ change: (inout Pose) -> Void) async throws {
