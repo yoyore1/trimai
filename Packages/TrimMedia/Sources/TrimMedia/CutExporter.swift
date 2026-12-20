@@ -142,7 +142,8 @@ public enum FileInspector {
         guard reader.startReading() else { throw ExportError.didNotCheckOut("The file can’t be opened") }
         var timing = Timing()
         var lastDecode = CMTime.negativeInfinity
-        while let buffer = output.copyNextSampleBuffer() {
+        let pieces = BufferWait(output)
+        while let buffer = await pieces.next() {
             guard CMSampleBufferGetNumSamples(buffer) > 0 else { continue }
             let shown = CMSampleBufferGetPresentationTimeStamp(buffer)
             let decoded = CMSampleBufferGetDecodeTimeStamp(buffer)

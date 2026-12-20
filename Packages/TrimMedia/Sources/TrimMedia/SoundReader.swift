@@ -57,7 +57,8 @@ public enum SoundReader {
         reader.add(output)
         if let range { reader.timeRange = CMTimeRange(range) }
         guard reader.startReading() else { throw ImportError.unreadable }
-        while let buffer = output.copyNextSampleBuffer() {
+        let pieces = BufferWait(output)
+        while let buffer = await pieces.next() {
             try Task.checkCancellation()
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
             let first = Int((CMSampleBufferGetPresentationTimeStamp(buffer).seconds * rate).rounded())

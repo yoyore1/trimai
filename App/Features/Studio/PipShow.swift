@@ -1,11 +1,12 @@
 import SwiftUI
 import TrimCore
 
-/// Pip on the home screen. He's never quite still: he breathes and sways, and every few seconds he does something, never the same
-/// thing twice in a row. A tap gets another one at once. With motion off he sits still with his coffee.
+/// Pip on the home screen. He's never quite still: he breathes and sways, and every few seconds he does the next
+/// thing on his list, so everybody gets to see them all. A tap gets the next one at once. With motion off he sits still with his coffee.
 struct PipShow: View {
     private enum Eyes { case open, happy, shut, wide }
-    private enum Look: CaseIterable { case wave, director, coffee, phone, sleep }
+    /// In the order he does them.
+    private enum Look: CaseIterable { case wave, director, phone, coffee, sleep }
 
     /// Sizes and places are shares of his own.
     private struct Pose {
@@ -36,7 +37,8 @@ struct PipShow: View {
 
     private struct Cue: Equatable { let isOn: Bool; let taps: Int }
 
-    private static var hasSaidHello = false
+    /// Kept while the app is open, so coming back to this screen carries on where he was.
+    private static var last: Look?
     @Environment(\.allowsMotion) private var allowsMotion
     @Environment(\.scenePhase) private var phase
     @State private var look = Look.coffee
@@ -192,9 +194,10 @@ struct PipShow: View {
             // Waits until the screen has settled, so nobody misses the start.
             try await rest(taps == 0 ? 0.6 : 0.15)
             while true {
-                let next = Self.hasSaidHello ? Look.allCases.filter { $0 != look }.randomElement()! : .wave
+                let all = Look.allCases
+                let next = Self.last.map { all[(all.firstIndex(of: $0)! + 1) % all.count] } ?? .wave
                 try await change(to: next)
-                Self.hasSaidHello = true
+                Self.last = next
                 try await act()
                 try await rest(1.2)
             }
@@ -377,17 +380,17 @@ struct PipShow: View {
         try await settle()
     }
 
-    /// Mostly he hops. Sometimes he ducks out of sight, or walks off and comes back as somebody else.
+    /// He walks off to fetch the clapper, ducks down for his coffee, and hops into the rest.
     private func change(to next: Look) async throws {
-        switch Self.hasSaidHello ? Int.random(in: 0..<6) : 0 {
-        case 4:
+        switch next {
+        case .coffee:
             try await to(0.3) { $0.height = 1.2 }
             wear(next)
             try await rest(0.4)
             try await to(0.3) { $0.height = 0.55 }
             try await rest(0.5)
             try await to(0.18) { $0.height = 0.8 }
-        case 5 where look != .sleep && look != .coffee && next != .sleep && next != .coffee:
+        case .director:
             for step in 1...6 { try await to(0.18) { ($0.x, $0.tilt) = (Double(step) * 0.2, step.isMultiple(of: 2) ? 6 : -6) } }
             wear(next)
             pose.turn = -1
