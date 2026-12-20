@@ -8,6 +8,7 @@ import TrimMedia
 final class EditorModel {
     enum Sheet: Identifiable, Hashable {
         case pip, words, cuts, captions, sound, text, clips, speed, hooks, brief, review, moment(SegmentID)
+        case voiceover, shape, light(SegmentID?), oneText(TextID), oneClip(InsertID), oneSound(SoundID)
         var id: Self { self }
     }
 
@@ -19,6 +20,11 @@ final class EditorModel {
     /// The cut in pieces, the way the strip picks them up.
     private(set) var parts: [CutPart] = []
     private(set) var part: CutPart?
+    /// The text, photo or clip that's picked up on the picture.
+    var held: OnPicture.Item? { didSet { if held != nil { (part, heldSound) = (nil, nil) } } }
+    private(set) var heldSound: SoundID?
+    /// What would fix the light, when the first cut looks too dark and nobody has decided yet.
+    private(set) var darkFix: Light?
     let app: AppModel
     @ObservationIgnored private var afterSheet: (() -> Void)?
 
@@ -123,7 +129,15 @@ final class EditorModel {
     // MARK: One part
 
     func part(at seconds: Double) -> CutPart? { parts.last { $0.start.seconds <= seconds + 0.001 } }
-    func pick(_ part: CutPart?) { self.part = part }
+    func pick(_ part: CutPart?) {
+        self.part = part
+        if part != nil { (held, heldSound) = (nil, nil) }
+    }
+
+    func hold(_ sound: SoundID?) {
+        heldSound = sound
+        if sound != nil { (part, held) = (nil, nil) }
+    }
 
     /// The same piece of footage after an edit, even when its edges moved.
     private func find(_ old: CutPart?) -> CutPart? {
@@ -169,6 +183,12 @@ final class EditorModel {
 
     func place(of id: SegmentID) -> Int? { movable.firstIndex(of: material.take(including: id) ?? id) }
 
+    /// Lets go of a part that was held on the strip.
+    func drop(_ next: Rearrangement) {
+        guard let operation = next.operation(in: timeline.blocks(in: material)) else { return }
+        apply([operation], "Moved a moment", feedback: .cut)
+    }
+
     func move(_ id: SegmentID, isEarlier: Bool) {
         let order = movable
         guard let index = place(of: id) else { return }
@@ -193,6 +213,83 @@ final class EditorModel {
         let now = player.time
         let part = timeline.clip(at: MediaTime(rounding: now))?.start.seconds ?? 0
         return point(at: max(part, now - 0.045))
+    }
+
+    /// Where a sound goes. At the very start it belongs to the video itself, whatever that starts with.
+    func soundPoint(at seconds: Double) -> SourcePoint? { seconds < 0.1 ? nil : point(at: seconds) }
+
+    /// Follows a finger that moves or sizes something on the picture. It becomes an edit when the finger lifts.
+    func move(_ item: OnPicture.Item, to spot: Spot, width: Int?, isDone: Bool) {
+        let operation: EditOperation
+        switch item {
+        case .text(let id):
+            guard var text = state.texts?.first(where: { $0.id == id }) else { return }
+            text.spot = spot
+            operation = .setText(text)
+        case .insert(let id):
+            guard var insert = state.inserts?.first(where: { $0.id == id }), var place = insert.onTop else { return }
+            place.centre = spot
+            if let width { place.width = width }
+            insert.onTop = place
+            operation = .setInsert(insert)
+        }
+        if isDone {
+            apply([operation], width == nil ? "Moved something on the picture" : "Changed a size")
+        } else if let next = try? state.applying([operation], origin: .creator, material: material) {
+            player.show(plan(for: next))
+        }
+    }
+
+    func deleteHeld() {
+        if let heldSound {
+            apply([.removeAddedSound(heldSound)], "Removed a sound", feedback: .cut)
+            return hold(nil)
+        }
+        switch held {
+        case .text(let id): apply([.removeText(id)], "Removed text", feedback: .cut)
+        case .insert(let id): apply([.removeInsert(id)], "Removed a clip", feedback: .cut)
+        case nil: return
+        }
+        held = nil
+    }
+
+    // MARK: Hooks
+
+    /// The one that was just filmed, so it's the one that plays first.
+    private(set) var newHook: HookID?
+
+    func filmHook() {
+        let before = state.hooks?.filmed.count ?? 0
+        leaveSheet {
+            self.app.openCamera(.hook(self.project.id)) {
+                self.reload()
+                guard let filmed = self.state.hooks?.filmed, filmed.count > before else { return }
+                self.newHook = filmed.last?.id
+                self.sheet = .hooks
+            }
+        }
+    }
+
+    // MARK: Light
+
+    /// Looks at the picture once, and only offers. Nothing changes without a yes.
+    func checkLight() async {
+        guard darkFix == nil, project.canOfferLight, missing.isEmpty else { return }
+        #if DEBUG
+        let pretends = UserDefaults.standard.bool(forKey: "TrimPretendDark")
+        #else
+        let pretends = false
+        #endif
+        guard pretends || !project.isSample else { return }
+        if pretends { darkFix = Light(brightness: 45, contrast: 10); return }
+        guard let reading = await LightMeter.reading(of: plan(for: state)), reading.isTooDark, project.canOfferLight else { return }
+        darkFix = reading.suggestion
+    }
+
+    func answerLight(_ isYes: Bool) {
+        guard let fix = darkFix else { return }
+        apply((isYes ? [.setLight(fix)] : []) + [.markReviewed(ProjectDocument.lightMark)], isYes ? "Fixed the light" : "Kept the light")
+        darkFix = nil
     }
 
     // MARK: Playing
@@ -226,10 +323,20 @@ final class EditorModel {
         return next?.start.seconds ?? min(player.time, timeline.duration.seconds)
     }
 
+    /// The shape on screen, width divided by height.
+    var ratio: Double { state.shape.ratio ?? player.ratio ?? 9 / 16 }
+
     private func refresh(at instant: (asset: AssetID, time: MediaTime)?, play: Bool = false) {
         missing = app.missingFootage(in: project)
         parts = state.parts(in: material)
         part = isComparing ? nil : find(part)
+        if isComparing { (held, heldSound) = (nil, nil) }
+        if let sound = heldSound, state.sounds?.contains(where: { $0.id == sound }) != true { heldSound = nil }
+        switch held {
+        case .text(let id): if state.texts?.contains(where: { $0.id == id }) != true { held = nil }
+        case .insert(let id): if state.inserts?.contains(where: { $0.id == id && $0.onTop != nil }) != true { held = nil }
+        case nil: break
+        }
         guard missing.isEmpty else { return }
         let plan = isComparing ? RenderPlan.original(of: project, originals: app.original) : app.plan(for: project)
         player.load(plan, at: position(of: instant), play: play)

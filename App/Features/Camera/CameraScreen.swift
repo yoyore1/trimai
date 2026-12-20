@@ -16,12 +16,19 @@ struct CameraScreen: View {
         }
         .statusBarHidden()
         .onAppear {
-            model = model ?? CameraModel(purpose: purpose, script: app.draft.script, preferences: app.preferences, storage: app.storage)
+            model = model ?? CameraModel(purpose: purpose, script: app.draft.script, locale: app.locale(language), preferences: app.preferences, storage: app.storage)
             UIApplication.shared.isIdleTimerDisabled = true
         }
         .onDisappear {
             model?.close()
             UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    private var language: String? {
+        switch purpose {
+        case .pickup(let id, _), .hook(let id): app.project(id)?.language
+        case .newVideo, .rehearsal: app.draft.language
         }
     }
 }
@@ -64,8 +71,8 @@ private struct CameraContent: View {
         .sheet(isPresented: $isEditingScript) {
             ScriptSheet(text: app.draft.script ?? "") { app.draft.script = $0; model.setScript($0) }
         }
-        .sheet(isPresented: $model.isReviewing) { TakesSheet(purpose: purpose, model: model) }
-        .videoPicker(isPresented: $isPicking, limit: model.pickupLine == nil ? 20 : 1, importInstead)
+        .sheet(isPresented: $model.isReviewing, onDismiss: { if model.isOfferingHook { showReview() } }) { TakesSheet(purpose: purpose, model: model) }
+        .videoPicker(isPresented: $isPicking, limit: model.pickupLine == nil && !model.isHook ? 20 : 1, importInstead)
     }
 
     // MARK: Picture
@@ -104,7 +111,7 @@ private struct CameraContent: View {
         .frame(minHeight: 60)
     }
 
-    private var canEditScript: Bool { !model.isFilming && model.pickupLine == nil }
+    private var canEditScript: Bool { !model.isFilming && model.pickupLine == nil && !model.isHook }
 
     private var status: some View {
         Group {
@@ -128,6 +135,7 @@ private struct CameraContent: View {
         if model.isRehearsing { return "Rehearsal" }
         if model.phase == .starting { return "Starting…" }
         if model.pickupLine != nil { return "Missing line" }
+        if model.isHook, model.takes.isEmpty { return "Another hook" }
         return model.takes.isEmpty ? "Ready" : TimeText.count(model.takes.count, "take")
     }
 
@@ -230,6 +238,8 @@ private struct CameraContent: View {
     @ViewBuilder private var hint: some View {
         let text: String? = if model.isRehearsing {
             model.isFilming ? "Rehearsing · Camera off" : "Your camera stays off while you rehearse."
+        } else if model.isHook {
+            model.isFilming ? "Stop when you’ve said it." : "Say just your first line, a different way."
         } else if !app.preferences.hasSeenRetakeTip {
             "Miss a line? Just say it again."
         } else if model.isFilming, model.hasScript, !model.isFollowing {
@@ -263,22 +273,42 @@ private struct CameraContent: View {
 
     private func leave() {
         if !model.takes.isEmpty { app.say("Your takes are kept in Storage") }
+        // The video itself was already filmed, so it goes on without another hook.
+        if model.isHook, !isForProject { showReview() } else { app.camera = nil }
+    }
+
+    private var isForProject: Bool {
+        switch purpose {
+        case .pickup, .hook: true
+        case .newVideo, .rehearsal: false
+        }
+    }
+
+    private func showReview() {
+        app.path = [.review]
         app.camera = nil
     }
 
     /// Without a camera, a video from the library does the same job.
     private func importInstead(_ items: [PhotosPickerItem]) {
         Task {
-            guard case .pickup(let id, _) = purpose else {
+            guard isForProject || model.isHook else {
                 let problem = await app.importVideos(items)
                 if app.path.last == .review { app.camera = nil } else if let problem { app.say(problem) }
                 return
             }
             guard let video = try? await items[0].loadTransferable(type: PickedVideo.self) else { return app.say("That video can’t be opened. Try another one.") }
             do {
-                try await app.addPickup(video.url, to: id, after: nil)
+                switch purpose {
+                case .pickup(let id, _):
+                    try await app.addPickup(video.url, to: id, after: nil)
+                    app.say("Your line is at the end of the cut")
+                case .hook(let id): try await app.addHook(video.url, to: id)
+                case .newVideo, .rehearsal:
+                    try await app.addHookToDraft(video.url)
+                    app.path = [.review]
+                }
                 app.camera = nil
-                app.say("Your line is at the end of the cut")
             } catch { app.say(AppModel.words(for: error)) }
             try? FileManager.default.removeItem(at: video.url)
         }
@@ -381,8 +411,8 @@ private struct TakesSheet: View {
     @State private var showsOffer = false
 
     var body: some View {
-        SheetPage(title: "That’s a wrap") {
-            if model.isRehearsing { rehearsal } else { takes }
+        SheetPage(title: model.isOfferingHook ? "One more idea" : "That’s a wrap") {
+            if model.isRehearsing { rehearsal } else if model.isOfferingHook { offer } else { takes }
         }
         .interactiveDismissDisabled(isWorking)
         .sheet(isPresented: $showsOffer, onDismiss: { if app.plans.plan.isUsable(at: Date()) { use() } }) { OfferScreen(place: .sheet) }
@@ -392,6 +422,20 @@ private struct TakesSheet: View {
         SheetCopy("That was a rehearsal, so your camera was off and nothing was recorded.")
         Button("Record it") { Task { await model.filmForReal() } }.buttonStyle(.primary)
         Button("Rehearse again") { model.rehearseAgain() }.buttonStyle(.soft).padding(.top, 10)
+    }
+
+    /// Cue's question, once the video is in.
+    @ViewBuilder private var offer: some View {
+        let count = app.draft.hooks?.count ?? 0
+        VStack(spacing: 8) {
+            Image("TrimCue").resizable().scaledToFit().frame(height: 120).accessibilityHidden(true)
+            Text(count == 0 ? "Want to film another hook?" : "Hook \(count + 1) is in. One more?").trimType(.sheet).foregroundStyle(Palette.text)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("hook-offer")
+            Text("Same video, different first line. You pick the best one in the editor, and the rest stays the same.").trimType(.body).foregroundStyle(Palette.dim)
+        }
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.bottom, 18)
+        Button("Film another hook") { model.filmHook() }.buttonStyle(.primary).accessibilityIdentifier("film-hook")
+        Button(count == 0 ? "Not now" : "That’s all") { model.isReviewing = false }.buttonStyle(.soft).padding(.top, 10).accessibilityIdentifier("skip-hook")
     }
 
     @ViewBuilder private var takes: some View {
@@ -426,6 +470,7 @@ private struct TakesSheet: View {
 
     private var useTitle: String {
         if model.pickupLine != nil { return "Add this line" }
+        if model.isHook { return model.chosen.count > 1 ? "Use \(model.chosen.count) hooks" : "Use this hook" }
         return model.chosen.count > 1 ? "Use \(model.chosen.count) takes" : "Use this take"
     }
 
@@ -436,15 +481,25 @@ private struct TakesSheet: View {
             defer { isWorking = false }
             do {
                 for take in model.chosenTakes {
-                    if case .pickup(let id, _) = purpose {
-                        try await app.addPickup(take.url, to: id, after: nil)
-                    } else {
-                        try await app.addToDraft(take.url, origin: .recorded, marks: take.marks)
+                    switch purpose {
+                    case .pickup(let id, _): try await app.addPickup(take.url, to: id, after: nil)
+                    case .hook(let id): try await app.addHook(take.url, to: id)
+                    case .newVideo, .rehearsal:
+                        if model.isHook {
+                            try await app.addHookToDraft(take.url)
+                        } else {
+                            try await app.addToDraft(take.url, origin: .recorded, marks: take.marks)
+                        }
                     }
                     model.used(take)
                 }
-                if model.pickupLine == nil { app.path = [.review] } else { app.say("Your line is at the end of the cut") }
-                app.camera = nil
+                switch purpose {
+                case .pickup:
+                    app.say("Your line is at the end of the cut")
+                    app.camera = nil
+                case .hook: app.camera = nil
+                case .newVideo, .rehearsal: withAnimation(.trimQuick) { model.isOfferingHook = true }
+                }
             } catch UsageError.needsPlan {
                 showsOffer = true
             } catch UsageError.notEnough {

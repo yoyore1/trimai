@@ -22,7 +22,7 @@ struct ReviewSheet: View {
         .sheet(item: $playing) { PreviewSheet(request: $0) }
     }
 
-    /// The opening and the brief stay one tap away, unless one of them is already being asked about.
+    /// The hook and the brief stay one tap away, unless one of them is already being asked about.
     @ViewBuilder private func others(_ items: [ReviewItem]) -> some View {
         let hook = items.contains { $0.kind == .takes(TakeGroup.opening) } ? nil : editor.project.hook
         let checks = editor.project.briefResults
@@ -30,7 +30,7 @@ struct ReviewSheet: View {
         if hook != nil || isBriefFine {
             ListBox {
                 if let hook {
-                    ActionRow("Opening line", detail: "Hook \(hook.number) of \(hook.count) · Compare takes", token: Token("square.3.layers.3d")) { editor.sheet = .hooks }
+                    ActionRow("Your hook", detail: "Hook \(hook.number) of \(hook.count) · Compare them", token: Token("square.3.layers.3d")) { editor.sheet = .hooks }
                 }
                 if isBriefFine {
                     ActionRow("Brand brief", detail: checks.count == 1 ? "The check passed" : "All \(checks.count) checks passed", token: Token(image: "TrimScout", tint: .lilac)) { editor.sheet = .brief }

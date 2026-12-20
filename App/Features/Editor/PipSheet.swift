@@ -123,14 +123,14 @@ struct PipSheet: View {
             default: break
             }
         }
-        if let hook = editor.project.hook, hook.count > 1 { offer(hook.number == 1 ? "Use my second opening" : "Use my first opening", "square.3.layers.3d") }
+        if let hook = editor.project.hook, hook.count > 1 { offer(hook.number == 1 ? "Use my second hook" : "Use my first hook", "square.3.layers.3d") }
         offer("Tighten the pauses", "scissors")
         offer(editor.state.captions.isOn ? "Take the captions off" : "Put captions on", "captions.bubble")
         if let limit = [60, 30, 15].first(where: { editor.timeline.duration.seconds > Double($0) }) { offer("Make this under \(limit) seconds", "timer") }
         if let quiet = editor.state.report(in: editor.material).first(where: { $0.segment.kind == .action && !$0.isInCut && !$0.segment.title.isEmpty }) {
             offer("Bring back \(quiet.segment.title.lowercased())", "arrow.uturn.backward")
         }
-        offer("Zoom in on the opening", "plus.magnifyingglass")
+        offer("Zoom in on the hook", "plus.magnifyingglass")
         return Array(ideas.prefix(4))
     }
 

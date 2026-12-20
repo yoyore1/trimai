@@ -47,6 +47,12 @@ private struct EditorContent: View {
             case .text: TextSheet(editor: editor)
             case .clips: ClipsSheet(editor: editor)
             case .speed: SpeedSheet(editor: editor)
+            case .voiceover: VoiceoverSheet(editor: editor)
+            case .shape: ShapeSheet(editor: editor)
+            case .light(let part): LightSheet(editor: editor, part: part)
+            case .oneText(let id): TextSheet(editor: editor, id: id)
+            case .oneClip(let id): ClipsSheet(editor: editor, id: id)
+            case .oneSound(let id): AddedSoundSheet(editor: editor, id: id)
             case .moment(let id): MomentSheet(editor: editor, id: id)
             case .hooks: HooksSheet(editor: editor)
             case .cuts: CutsSheet(editor: editor)
@@ -55,8 +61,13 @@ private struct EditorContent: View {
             case .review: ReviewSheet(editor: editor)
             }
         }
-        .onChange(of: editor.sheet) { if editor.sheet != nil { editor.player.pause() } }
+        .onChange(of: editor.sheet) {
+            guard let sheet = editor.sheet else { return }
+            editor.player.pause()
+            if sheet == .words { editor.app.preferences.hasSeenWordsTip = true }
+        }
         .onDisappear { editor.player.pause() }
+        .task { await editor.checkLight() }
         .alert("Rename project", isPresented: $isRenaming) {
             TextField("Name", text: $title)
             Button("Save") { editor.rename(title) }
@@ -109,22 +120,27 @@ private struct EditorContent: View {
 
     @ViewBuilder private var viewer: some View {
         if editor.missing.isEmpty {
-            let fills = editor.state.shape == .vertical
-            let picture = ZStack {
+            ZStack {
                 Palette.surround
-                PlayerSurface(player: editor.player.player, fills: fills)
+                PlayerSurface(player: editor.player.player)
                 if !editor.player.isPlaying, editor.player.isReady { PlayMark() }
                 if let problem = editor.player.problem { Text(problem).trimType(.small).foregroundStyle(.white) }
             }
             .overlay(alignment: .topLeading) {
                 if editor.isComparing { Chip(text: "Original", symbol: "film").padding(12) }
             }
-            Button { editor.player.toggle() } label: {
-                Group { if fills { picture.aspectRatio(9 / 16, contentMode: .fit) } else { picture } }
-                    .clipShape(.rect(cornerRadius: 20, style: .continuous)).contentShape(Rectangle())
+            .overlay {
+                if editor.player.isReady, !editor.isComparing {
+                    PictureTouch(player: editor.player, held: $editor.held, showsGuides: editor.state.shape == .vertical, tap: editor.player.toggle) {
+                        editor.move($0, to: $1, width: $2, isDone: $3)
+                    }
+                }
             }
-            .buttonStyle(.plain)
+            .aspectRatio(editor.ratio, contentMode: .fit)
+            .clipShape(.rect(cornerRadius: editor.state.shape == .vertical ? 20 : 12, style: .continuous)).contentShape(Rectangle())
+            .onTapGesture { editor.player.toggle() }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityAction { editor.player.toggle() }
             .accessibilityLabel(editor.player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("viewer")
         } else {
             ContentUnavailableView {
@@ -143,7 +159,20 @@ private struct EditorContent: View {
     @ViewBuilder private var prompt: some View {
         let items = editor.project.openReviewItems
         let brief = items.filter { if case .requirement = $0.kind { true } else { false } }
-        if !items.isEmpty {
+        if editor.darkFix != nil {
+            HStack(spacing: 4) {
+                Button { editor.answerLight(true) } label: {
+                    HStack(spacing: 9) {
+                        Image("TrimPipFace").resizable().scaledToFit().frame(width: 26, height: 26)
+                        (Text("This looks a bit dark. ") + Text("Fix it?").foregroundStyle(Palette.apricot)).trimType(.smallBold).multilineTextAlignment(.leading)
+                    }
+                    .foregroundStyle(Color(hex: 0xFFE3D1)).padding(.leading, 12).frame(minHeight: 44)
+                }
+                .buttonStyle(.press).accessibilityLabel("This looks a bit dark. Want me to fix it?").accessibilityIdentifier("fix-light")
+                CircleButton(symbol: "xmark", label: "Leave it as it is", look: .plain, size: 30) { editor.answerLight(false) }
+            }
+            .background(Color(hex: 0x35251F), in: .rect(cornerRadius: 15, style: .continuous))
+        } else if !items.isEmpty {
             // Something the brief needs comes before a moment that's probably fine.
             let isBrief = !brief.isEmpty
             Button { editor.sheet = isBrief ? .brief : .review } label: {
@@ -188,7 +217,24 @@ private struct EditorContent: View {
     }
 
     @ViewBuilder private var tools: some View {
-        if let part = editor.part { PartTools(editor: editor, part: part) } else { allTools }
+        if let part = editor.part { PartTools(editor: editor, part: part) } else if editor.held != nil || editor.heldSound != nil {
+            HeldTools(editor: editor)
+        } else { allTools.overlay(alignment: .topLeading) { wordsTip.frame(height: 0, alignment: .bottom) } }
+    }
+
+    /// Said once, the first time there's a cut to look at.
+    @ViewBuilder private var wordsTip: some View {
+        if !editor.app.preferences.hasSeenWordsTip, editor.sheet == nil, !editor.state.sentences(in: editor.material).isEmpty {
+            Button { editor.sheet = .words } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Tap a sentence to cut it.").trimType(.smallBold).foregroundStyle(Palette.ink).padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(Palette.brightMint, in: .rect(cornerRadius: 13, style: .continuous))
+                    Image(systemName: "arrowtriangle.down.fill").font(.system(size: 13)).foregroundStyle(Palette.brightMint).offset(x: 74, y: -4)
+                }
+            }
+            .buttonStyle(.press).fixedSize().padding(.leading, 16)
+            .transition(.opacity).accessibilityIdentifier("words-tip").accessibilityHint("Opens Words")
+        }
     }
 
     private var allTools: some View {
@@ -200,9 +246,11 @@ private struct EditorContent: View {
             tool("Words", "text.quote", .words)
             tool("Cuts", "scissors", .cuts)
             tool("Captions", "captions.bubble", .captions, colour: state.captions.isOn ? on : off)
-            tool("Sound", "waveform", .sound, colour: state.sound?.isClean == true ? on : off)
+            tool("Sound", "waveform", .sound, colour: state.sound?.isClean == true || state.sounds != nil ? on : off)
             tool("Text", "textformat", .text, colour: state.texts == nil ? off : on)
             tool("Clips", "photo.on.rectangle", .clips, colour: state.inserts == nil ? off : on)
+            tool("Light", "sun.max", .light(nil), colour: state.light == nil ? off : on)
+            tool("Shape", "aspectratio", .shape)
             tool("Speed", "gauge.with.needle", .speed, colour: state.speed == nil ? off : on)
             tool("Hooks", "square.3.layers.3d", .hooks)
             tool("Brief", "list.clipboard", .brief, colour: hasIssue ? Palette.apricot : .white, hasDot: hasIssue)
@@ -210,7 +258,7 @@ private struct EditorContent: View {
     }
 
     private func tool(_ title: String, _ symbol: String, _ sheet: EditorModel.Sheet, colour: Color = .white, hasDot: Bool = false) -> some View {
-        Button { editor.sheet = sheet } label: { ToolLabel(title: title, symbol: symbol, colour: colour, hasDot: hasDot) }
+        Button { editor.app.preferences.hasSeenWordsTip = true; editor.sheet = sheet } label: { ToolLabel(title: title, symbol: symbol, colour: colour, hasDot: hasDot) }
             .buttonStyle(.press).disabled(!editor.missing.isEmpty)
             .accessibilityLabel(hasDot ? "\(title), needs a look" : title).accessibilityIdentifier("tool-\(title)")
     }
@@ -249,6 +297,30 @@ private struct ToolLabel: View {
     }
 }
 
+/// What can be done with something that was put on the video.
+private struct HeldTools: View {
+    let editor: EditorModel
+
+    var body: some View {
+        ToolRow(smallest: 66) {
+            button("Done", "checkmark", colour: Palette.brightMint) { editor.held = nil; editor.hold(nil) }
+            button("Edit", "slider.horizontal.3") {
+                if let sound = editor.heldSound { return editor.sheet = .oneSound(sound) }
+                switch editor.held {
+                case .text(let id): editor.sheet = .oneText(id)
+                case .insert(let id): editor.sheet = .oneClip(id)
+                case nil: break
+                }
+            }
+            button("Delete", "trash") { editor.deleteHeld() }
+        }
+    }
+
+    private func button(_ title: String, _ symbol: String, colour: Color = .white, action: @escaping () -> Void) -> some View {
+        Button(action: action) { ToolLabel(title: title, symbol: symbol, colour: colour) }.buttonStyle(.press).accessibilityIdentifier("held-\(title)")
+    }
+}
+
 /// What can be done with the part that's lit up on the strip.
 private struct PartTools: View {
     let editor: EditorModel
@@ -277,6 +349,7 @@ private struct PartTools: View {
                 }
             } label: { ToolLabel(title: "Speed", symbol: "gauge.with.needle", colour: part.clip.speed == nil ? .white : Palette.brightMint) }
                 .accessibilityIdentifier("part-Speed")
+            button("Light", "sun.max", colour: editor.state.edits[id]?.light == nil ? .white : Palette.brightMint) { editor.sheet = .light(id) }
             Menu {
                 Button("Earlier", systemImage: "arrow.left") { editor.move(id, isEarlier: true) }.disabled((index ?? 0) == 0)
                 Button("Later", systemImage: "arrow.right") { editor.move(id, isEarlier: false) }.disabled(index.map { $0 >= editor.movable.count - 1 } ?? true)

@@ -9,6 +9,7 @@ public enum EditError: Error, Equatable, Sendable {
     case unknownWord(WordID)
     case unknownRequirement(RequirementID)
     case unknownVersion(VersionID)
+    case unknownHook
     case invalidRange(SegmentID)
     case notInCut(SegmentID)
     case outOfBounds(String)

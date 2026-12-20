@@ -38,6 +38,17 @@ public enum EditOperation: Hashable, Sendable {
     case removeText(TextID)
     case setInsert(Insert)
     case removeInsert(InsertID)
+    /// Which part of the footage is seen. Nil is the middle.
+    case setFraming(Framing?)
+    case setLight(Light?)
+    /// Nil follows the light of the whole video.
+    case light(SegmentID, Light?)
+    case setAddedSound(AddedSound)
+    case removeAddedSound(SoundID)
+    /// Nil goes back to the hook the video was filmed with.
+    case chooseHook(HookID?)
+    /// The lines a new hook replaces.
+    case setHookLines([HookLine])
 }
 
 public enum EditOrigin: Sendable {
@@ -77,6 +88,8 @@ extension EditState {
                 throw EditError.protected(current)
             }
             try checkCreatorAllows(.kept, for: take, origin: origin)
+            // Picking a take means hearing it, so a newer hook that hides it steps aside.
+            if let segment = material.segment(take), !hidden(segment, in: material).isEmpty { hooks?.chosen = nil }
             chosenTakes[groupID] = take
             if edits[take]?.choice == .removed {
                 edits[take]?.choice = nil
@@ -86,8 +99,10 @@ extension EditState {
             if !order.contains(.takes(groupID)) { insert(.takes(groupID), material: material) }
 
         case .keepRange(let id), .restoreRange(let id):
-            _ = try segment(id, in: material)
+            let target = try segment(id, in: material)
             try checkCreatorAllows(.kept, for: id, origin: origin)
+            if let hook = filmedHook(with: id), hook.id != hooks?.chosen { throw EditError.notInCut(id) }
+            if case .restoreRange = operation, origin != .automatic { unhide(target.range, of: target) }
             if let group = material.takeGroup(containing: id) {
                 guard chosenTakes[group.id] == id else { throw EditError.notInCut(id) }
             } else if !order.contains(.segment(id)) {
@@ -156,7 +171,10 @@ extension EditState {
             edits[id, default: SegmentEdit()].zoom = zoom?.percent == 100 ? nil : zoom
 
         case .setPace(let new): pace = new
-        case .setShape(let new): shape = new
+        case .setShape(let new):
+            // Where the picture sat in the old shape says nothing about the new one.
+            if new != shape { framing = nil }
+            shape = new
         case .setCaptions(let isOn): captions.isOn = isOn
         case .setCaptionStyle(let style): captions.style = style
         case .setCaptionPlacement(let placement): captions.placement = placement
@@ -192,6 +210,7 @@ extension EditState {
             guard origin == .creator else { throw EditError.manualOnly("uncutRange") }
             let target = try segment(id, in: material)
             guard range.isValid, target.range.contains(range) else { throw EditError.invalidRange(id) }
+            unhide(range, of: target)
             guard var edit = edits[id] else { return }
             edit.holes = edit.holes.flatMap { $0.removing([range]) }
             if let trim = edit.trim, !trim.contains(range) {
@@ -224,6 +243,39 @@ extension EditState {
             guard origin == .creator else { throw EditError.manualOnly("removeInsert") }
             let rest = (inserts ?? []).filter { $0.id != id }
             inserts = rest.isEmpty ? nil : rest
+
+        case .setFraming(let new):
+            guard origin == .creator else { throw EditError.manualOnly("setFraming") }
+            if let new, !new.isValid { throw EditError.outOfBounds("framing") }
+            framing = new == Framing() ? nil : new
+
+        case .setLight(let new):
+            guard origin == .creator else { throw EditError.manualOnly("setLight") }
+            light = new == .asFilmed ? nil : new
+
+        case .light(let id, let new):
+            guard origin == .creator else { throw EditError.manualOnly("light") }
+            _ = try segment(id, in: material)
+            edits[id, default: SegmentEdit()].light = new == light ?? .asFilmed ? nil : new
+
+        case .setAddedSound(let added):
+            guard origin == .creator else { throw EditError.manualOnly("setAddedSound") }
+            let index = sounds?.firstIndex { $0.id == added.id }
+            if let index { sounds?[index] = added } else { sounds = (sounds ?? []) + [added] }
+
+        case .removeAddedSound(let id):
+            guard origin == .creator else { throw EditError.manualOnly("removeAddedSound") }
+            let rest = (sounds ?? []).filter { $0.id != id }
+            sounds = rest.isEmpty ? nil : rest
+
+        case .chooseHook(let id):
+            guard origin != .automatic else { throw EditError.manualOnly("chooseHook") }
+            try chooseHook(id)
+
+        case .setHookLines(let lines):
+            guard origin == .creator else { throw EditError.manualOnly("setHookLines") }
+            guard hooks != nil else { throw EditError.unknownHook }
+            hooks?.replaced = lines.sorted { ($0.asset, $0.range.start) < ($1.asset, $1.range.start) }
 
         case .unlock(let id):
             guard origin == .creator else { throw EditError.manualOnly("unlock") }
@@ -278,6 +330,9 @@ extension EditState {
         }
         order.insert(.segment(split.second), at: slot + 1)
         splits = (splits ?? []) + [split]
+        if let hook = hooks?.filmed.firstIndex(where: { $0.segments.contains(id) }), let part = hooks?.filmed[hook].segments.firstIndex(of: id) {
+            hooks?.filmed[hook].segments.insert(split.second, at: part + 1)
+        }
         // One quiet moment is one thing to check, however many pieces it's in.
         if second.kind == .action { reviewed = (reviewed + [ReviewItem(kind: .quietMoment(second.id)).id]).sorted() }
         return divided

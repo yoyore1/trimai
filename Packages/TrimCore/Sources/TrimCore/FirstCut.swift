@@ -386,7 +386,7 @@ public enum FirstCutBuilder {
         let opening = finder.groups.firstIndex { $0.isOpening }
         let groups = finder.groups.enumerated().map { index, group in
             TakeGroup(id: index == opening ? TakeGroup.opening : TakeGroupID("line-\(index + 1)"),
-                      title: index == opening ? "Opening line" : "Same line, \(group.takes.count) takes",
+                      title: index == opening ? "Hook" : "Same line, \(group.takes.count) takes",
                       takes: group.takes.map { phrases[$0].segment }, needsReview: group.needsReview)
         }
         let material = try SourceMaterial(assets: clips.map(\.asset), segments: segments, takeGroups: groups)

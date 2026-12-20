@@ -71,6 +71,8 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
     /// Hand-written sample data. The interface must label it.
     public let isSample: Bool
     public let createdAt: Date
+    /// What's spoken in it, when that isn't what Preferences says. New lines for it are listened to in the same language.
+    public let language: String?
     /// The footage as it was read, before anything was split.
     private var footage: SourceMaterial
     /// The footage with the splits of the edit on screen. Every moment the edit can name is in here.
@@ -81,11 +83,12 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
 
     /// A new project takes only what it is given. Nothing carries over from another client's work.
     public init(id: ProjectID = .unique(), title: String, material: SourceMaterial, firstCut: EditState,
-                isSample: Bool = false, createdAt: Date = Date()) throws {
-        try self.init(id: id, title: title, footage: material, firstCut: firstCut, isSample: isSample, createdAt: createdAt)
+                isSample: Bool = false, createdAt: Date = Date(), language: String? = nil) throws {
+        try self.init(id: id, title: title, footage: material, firstCut: firstCut, isSample: isSample, createdAt: createdAt, language: language)
     }
 
-    private init(id: ProjectID = .unique(), title: String, footage: SourceMaterial, firstCut: EditState, isSample: Bool, createdAt: Date) throws {
+    private init(id: ProjectID = .unique(), title: String, footage: SourceMaterial, firstCut: EditState, isSample: Bool, createdAt: Date,
+                 language: String?) throws {
         try footage.validate()
         let material = try footage.splitting(firstCut.splits)
         try firstCut.validate(in: material)
@@ -95,6 +98,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         self.title = title
         self.isSample = isSample
         self.createdAt = createdAt
+        self.language = language
         self.footage = footage
         self.material = material
         let version = Version(number: 1, parent: nil, state: firstCut, summary: "First cut")
@@ -104,7 +108,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, id, title, isSample, createdAt, versions, currentVersionID, exports
+        case schemaVersion, id, title, isSample, createdAt, language, versions, currentVersionID, exports
         case footage = "material"
     }
 
@@ -115,6 +119,7 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         title = try box.decode(String.self, forKey: .title)
         isSample = try box.decode(Bool.self, forKey: .isSample)
         createdAt = try box.decode(Date.self, forKey: .createdAt)
+        language = try box.decodeIfPresent(String.self, forKey: .language)
         footage = try box.decode(SourceMaterial.self, forKey: .footage)
         versions = try box.decode([Version].self, forKey: .versions)
         currentVersionID = try box.decode(VersionID.self, forKey: .currentVersionID)
@@ -184,25 +189,41 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         try commit(preview(proposal).state, summary: summary)
     }
 
+    /// Remembers that the creator has answered about the light.
+    public static let lightMark = "light"
+
+    /// Pip only asks about the light of a fresh cut that nobody has saved, lit or answered about.
+    public var canOfferLight: Bool {
+        exports.isEmpty && state.light == nil && !state.reviewed.contains(Self.lightMark) && !state.edits.values.contains { $0.light != nil }
+    }
+
     /// Adds a newly filmed line and puts it in this version, protected. Other versions don't change.
     public mutating func addPickup(_ asset: SourceAsset, segments: [SourceSegment], after anchor: SegmentID?) throws {
+        let before = material
+        try add(asset, segments: segments, summary: "Added a pickup") { next, _ in
+            var position = next.order.count
+            if let anchor {
+                let slot = before.takeGroup(containing: anchor).map { TimelineSlot.takes($0.id) } ?? .segment(anchor)
+                guard let index = next.order.firstIndex(of: slot) else { throw EditError.notInCut(anchor) }
+                position = EditState.end(ofSlotAt: index, in: next.order, material: before)
+            }
+            next.order.insert(contentsOf: segments.map { .segment($0.id) }, at: position)
+            for segment in segments where segment.kind != .silence {
+                next.edits[segment.id] = SegmentEdit(choice: .kept, author: .creator, isProtected: true)
+            }
+        }
+    }
+
+    /// New footage, and the edit that uses it.
+    mutating func add(_ asset: SourceAsset, segments: [SourceSegment], summary: String, _ change: (inout EditState, SourceMaterial) throws -> Void) throws {
         guard !isCurrentRevisionSaved else { throw EditError.versionIsSaved(currentVersionID) }
         let grown = try footage.adding(asset, segments: segments)
         var next = state
-        var position = next.order.count
-        if let anchor {
-            let slot = material.takeGroup(containing: anchor).map { TimelineSlot.takes($0.id) } ?? .segment(anchor)
-            guard let index = next.order.firstIndex(of: slot) else { throw EditError.notInCut(anchor) }
-            position = EditState.end(ofSlotAt: index, in: next.order, material: material)
-        }
-        next.order.insert(contentsOf: segments.map { .segment($0.id) }, at: position)
-        for segment in segments where segment.kind != .silence {
-            next.edits[segment.id] = SegmentEdit(choice: .kept, author: .creator, isProtected: true)
-        }
         let divided = try grown.splitting(next.splits)
+        try change(&next, divided)
         try next.validate(in: divided)
         (footage, material) = (grown, divided)
-        try commit(next, summary: "Added a pickup")
+        try commit(next, summary: summary)
     }
 
     public mutating func undo() throws {
@@ -257,16 +278,9 @@ public struct ProjectDocument: Hashable, Codable, Sendable {
         return parts.filter { !$0.isEmpty }.joined(separator: "-") + ".mp4"
     }
 
-    /// Which opening is in the cut, counting from one. Nil when only one was filmed.
-    public var hook: (number: Int, count: Int)? {
-        guard let group = material.opening, group.takes.count > 1, let take = state.chosenTakes[group.id],
-              let index = group.takes.firstIndex(of: take) else { return nil }
-        return (index + 1, group.takes.count)
-    }
-
     /// The same footage and current edit as a separate project. Saved files and history stay with the original.
     public func duplicated(title: String, date: Date = Date()) throws -> ProjectDocument {
-        try ProjectDocument(title: title, footage: footage, firstCut: state, isSample: isSample, createdAt: date)
+        try ProjectDocument(title: title, footage: footage, firstCut: state, isSample: isSample, createdAt: date, language: language)
     }
 
     /// Call only after the file has been rendered and checked. `revision` is the one that was rendered, which

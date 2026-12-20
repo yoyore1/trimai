@@ -4,7 +4,7 @@ import TrimCore
 extension FilmType {
     var words: (title: String, detail: String, symbol: String, tint: Token.Tint) {
         switch self {
-        case .ugc: ("UGC & brand deals", "Product demos, reviews, ads", "movieclapper", .peach)
+        case .ugc: ("UGC & TikTok Shop", "Brand deals, reviews, ads", "movieclapper", .peach)
         case .talking: ("Talking to camera", "Shorts, Reels, stories", "mic", .mint)
         case .howTo: ("How-to videos", "Tutorials and walkthroughs", "book", .lilac)
         case .business: ("Business & education", "Demos, coaching, courses", "briefcase", .butter)
@@ -23,16 +23,6 @@ extension FilmType {
         return style
     }
 
-    fileprivate var painQuestion: String {
-        switch self {
-        case .ugc: "Choose the biggest headache on a brand shoot."
-        case .talking: "Where do you get stuck on a talking video?"
-        case .howTo: "What gets in the way of a clear demo?"
-        case .business: "What takes the most effort on a shoot?"
-        case .mix: "Pick the one you’d most like to fix."
-        }
-    }
-
     /// The likeliest answer comes first.
     fileprivate var painOrder: [EditingPain] {
         switch self {
@@ -47,6 +37,7 @@ extension FilmType {
 struct FilmQuestion: View {
     let reel: DemoReel
     @Environment(AppModel.self) private var app
+    @State private var hop = PipHop()
 
     var body: some View {
         IntroPage(place: .question(1)) { height in
@@ -56,7 +47,9 @@ struct FilmQuestion: View {
                 VStack(spacing: 9) {
                     ForEach(FilmType.allCases, id: \.self) { film in
                         let words = film.words
-                        AnswerRow(title: words.title, detail: words.detail, symbol: words.symbol, tint: words.tint, isChosen: app.intro.film == film) { choose(film) }
+                        AnswerRow(title: words.title, detail: words.detail, symbol: words.symbol, tint: words.tint, isChosen: (hop.answer ?? app.intro.film?.rawValue) == film.rawValue) {
+                            hop.cheer(for: film.rawValue) { choose(film) }
+                        }
                             .accessibilityIdentifier("film-\(film.rawValue)")
                     }
                 }
@@ -69,7 +62,6 @@ struct FilmQuestion: View {
     }
 
     private func choose(_ film: FilmType) {
-        Feedback.send(.choice)
         let preferences = app.preferences
         // Settings the creator has already changed stay theirs.
         if preferences.style == (preferences.film?.startingStyle ?? EditStyle()) { preferences.style = film.startingStyle }
@@ -86,7 +78,7 @@ struct FilmQuestion: View {
                     strip([.bag, .pour], height: height * 0.45).rotationEffect(.degrees(-12)).offset(x: -height * 0.68, y: height * 0.05)
                     strip([.laugh, .glass], height: height * 0.45).rotationEffect(.degrees(10)).offset(x: height * 0.68, y: height * 0.05)
                 }
-                Image("TrimPipDirector").resizable().scaledToFit().frame(height: height)
+                Image("TrimPipDirector").resizable().scaledToFit().frame(height: height).hops(hop)
             }
             .frame(width: space.size.width, height: height)
         }
@@ -107,6 +99,7 @@ struct FilmQuestion: View {
 
 struct PainQuestion: View {
     @Environment(AppModel.self) private var app
+    @State private var hop = PipHop()
 
     var body: some View {
         let film = app.intro.film ?? .mix
@@ -115,17 +108,16 @@ struct PainQuestion: View {
                 let size: CGFloat = height < 600 ? 84 : min(height * 0.18, 122)
                 HStack(spacing: -size * 0.07) {
                     face("TrimCue", 0xBAF7E4, size: size * 0.77)
-                    face("TrimPipListening", 0xFFB480, size: size).zIndex(1)
+                    face("TrimPipListening", 0xFFB480, size: size).hops(hop).zIndex(1)
                     face("TrimScout", 0xDACCFF, size: size * 0.77)
                 }
                 .accessibilityHidden(true).padding(.top, 10)
-                IntroTitle(Text("What slows you down?"), detail: film.painQuestion).padding(.top, 14).padding(.bottom, 20)
+                IntroTitle(Text("What slows you down?"), detail: "Pick your biggest headache.").padding(.top, 14).padding(.bottom, 20)
                 VStack(spacing: 10) {
                     ForEach(film.painOrder, id: \.self) { pain in
-                        let words = words(pain, film)
-                        AnswerRow(title: words.0, detail: words.1, symbol: words.2, tint: words.3, isChosen: app.intro.pain == pain) {
-                            Feedback.send(.choice)
-                            app.intro.choose(pain: pain)
+                        let words = words(pain)
+                        AnswerRow(title: words.0, detail: words.1, symbol: words.2, tint: words.3, isChosen: (hop.answer ?? app.intro.pain?.rawValue) == pain.rawValue) {
+                            hop.cheer(for: pain.rawValue) { app.intro.choose(pain: pain) }
                         }
                         .accessibilityIdentifier("pain-\(pain.rawValue)")
                     }
@@ -144,12 +136,12 @@ struct PainQuestion: View {
             .shadow(color: Color(hex: 0x6E4120).opacity(0.1), radius: 6, y: 4)
     }
 
-    private func words(_ pain: EditingPain, _ film: FilmType) -> (String, String, String, Token.Tint) {
+    private func words(_ pain: EditingPain) -> (String, String, String, Token.Tint) {
         switch pain {
-        case .deadAir: ("Cutting dead air", film == .talking ? "Keep your natural rhythm." : "Keep the important quiet shots.", "scissors", .peach)
-        case .bestTake: ("Picking the best take", "Try the other opening in one tap.", "movieclapper", .neutral)
-        case .lines: ("Forgetting my lines", "Put the script right by the lens.", "character.cursor.ibeam", .mint)
-        case .brief: ("Checking the brief", "Find a missing line before delivery.", "list.clipboard", .lilac)
+        case .deadAir: ("Cutting out the boring parts", "Pauses, ums and mistakes", "scissors", .peach)
+        case .bestTake: ("Picking the best take", "I said the same line five times", "movieclapper", .neutral)
+        case .lines: ("Forgetting my lines", "I keep looking away to read", "character.cursor.ibeam", .mint)
+        case .brief: ("Checking the brief", "Did I say everything they asked for?", "list.clipboard", .lilac)
         }
     }
 }
@@ -159,26 +151,18 @@ struct WorkloadQuestion: View {
     @State private var videos = Double(EditingEstimate.example.videosPerWeek)
     @State private var minutes = Double(EditingEstimate.example.minutesPerVideo)
     @State private var isExample = true
+    @State private var hop = PipHop()
 
     var body: some View {
         IntroPage(place: .question(3)) { _ in
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("How much time goes into editing?").trimType(.screen, size: 34).foregroundStyle(Palette.text).minimumScaleFactor(0.75)
-                        .titleSizeLimit().accessibilityAddTraits(.isHeader)
-                    Text("Use a typical week. Estimates are fine.").trimType(.body).foregroundStyle(Palette.dim)
-                }
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 18).padding(.bottom, 22)
-                VStack(alignment: .leading, spacing: 10) {
+                PipSays("You film. I’ll do the boring part.", hop: hop).padding(.top, 8)
+                IntroTitle(Text("How much time goes into editing?"), detail: isExample ? "These are example numbers. Change them to yours." : "Use a typical week. Estimates are fine.", size: 30)
+                    .frame(maxWidth: .infinity).padding(.top, 10).padding(.bottom, 14)
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Videos per week").trimType(.bodyBold).foregroundStyle(Palette.text)
-                    HStack {
-                        step("minus", "One fewer video", -1)
-                        Spacer()
-                        Text("\(Int(videos))").trimType(.display, size: 57).foregroundStyle(Palette.text).monospacedDigit().contentTransition(.numericText())
-                            .titleSizeLimit().accessibilityLabel(TimeText.count(Int(videos), "video") + " a week").accessibilityIdentifier("videos")
-                        Spacer()
-                        step("plus", "One more video", 1)
-                    }
+                    Text("\(Int(videos))").trimType(.display, size: 50).foregroundStyle(Palette.text).monospacedDigit().contentTransition(.numericText())
+                        .titleSizeLimit().frame(maxWidth: .infinity).accessibilityLabel(TimeText.count(Int(videos), "video") + " a week").accessibilityIdentifier("videos")
                     slider($videos, EditingEstimate.videoLimits, step: 1, "Videos per week", from: "1", to: "30")
                     Divider().padding(.vertical, 6)
                     HStack {
@@ -198,15 +182,10 @@ struct WorkloadQuestion: View {
                 }
                 .foregroundStyle(Palette.onPeach).padding(15).background(Palette.peach, in: .rect(cornerRadius: 17, style: .continuous)).padding(.top, 12)
                 .accessibilityElement(children: .combine)
-                Text(isExample ? "These are example numbers. Change them to yours." : "This is time spent editing, not how much you film.")
-                    .trimType(.small).foregroundStyle(Palette.dim).padding(.top, 10)
                 Spacer(minLength: 0)
             }
         } footer: {
-            VStack(spacing: 3) {
-                Button(action: accept) { Label("See my time breakdown", systemImage: "waveform") }.buttonStyle(.primary).accessibilityIdentifier("see-breakdown")
-                Button("Skip the estimate") { app.intro.skip() }.buttonStyle(LinkStyle(colour: Palette.text))
-            }
+            Button("See my time breakdown") { hop.cheer(for: "time", then: accept) }.buttonStyle(.primary).accessibilityIdentifier("see-breakdown")
         }
         .onAppear {
             guard let known = app.intro.estimate else { return }
@@ -220,18 +199,6 @@ struct WorkloadQuestion: View {
         // A saving the creator chose still holds while the length of an edit is the same.
         let saved = known?.minutesPerVideo == Int(minutes) ? known?.minutesSaved : nil
         app.intro.accept(EditingEstimate(videosPerWeek: Int(videos), minutesPerVideo: Int(minutes), minutesSaved: saved))
-    }
-
-    private func step(_ symbol: String, _ label: String, _ change: Double) -> some View {
-        let limits = Double(EditingEstimate.videoLimits.lowerBound)...Double(EditingEstimate.videoLimits.upperBound)
-        return Button {
-            Feedback.send(.choice)
-            withAnimation(.trimQuick) { videos = min(max(videos + change, limits.lowerBound), limits.upperBound) }
-        } label: {
-            Image(systemName: symbol).font(.system(size: 21, weight: .semibold)).foregroundStyle(Palette.text)
-                .frame(width: 57, height: 57).background(Palette.well, in: .circle)
-        }
-        .buttonStyle(.press).disabled(!limits.contains(videos + change)).accessibilityLabel(label)
     }
 
     private func slider(_ value: Binding<Double>, _ limits: ClosedRange<Int>, step: Double, _ label: String, from: String, to: String) -> some View {

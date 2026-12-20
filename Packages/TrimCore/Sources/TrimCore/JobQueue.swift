@@ -37,10 +37,16 @@ public struct ProcessingJob: Hashable, Codable, Sendable, Identifiable {
     public let brief: Brief?
     public let style: EditStyle
     public let createdAt: Date
+    /// What's spoken in it. Nil is the phone's own language.
+    public let language: String?
+    /// Other first lines that were filmed along with it.
+    public let hooks: [JobClip]?
     public internal(set) var stage = Stage.waiting
 
     public init(id: ProjectID = .unique(), title: String, clips: [JobClip], script: String? = nil, brief: Brief? = nil,
-                style: EditStyle = EditStyle(), createdAt: Date = Date()) {
+                style: EditStyle = EditStyle(), createdAt: Date = Date(), language: String? = nil, hooks: [JobClip]? = nil) {
+        self.language = language
+        self.hooks = hooks
         self.id = id
         self.title = title
         self.clips = clips
@@ -52,7 +58,9 @@ public struct ProcessingJob: Hashable, Codable, Sendable, Identifiable {
 
     public var isRunning: Bool { stage != .waiting && failure == nil }
     public var failure: JobFailure? { if case .failed(let reason) = stage { reason } else { nil } }
-    public var spans: [SourceSpan] { clips.map(\.span) }
+    public var spans: [SourceSpan] { files.map(\.span) }
+    /// Everything it needs to have on the phone.
+    public var files: [JobClip] { clips + (hooks ?? []) }
 }
 
 /// One job runs at a time, because phones get hot. A job that fails never holds up the others.

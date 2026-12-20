@@ -15,10 +15,17 @@ struct Draft: Codable, Equatable {
     var script: String?
     var brief: Brief?
     var combines = true
+    /// What's spoken in this video. Nil is whatever Preferences says.
+    var language: String?
+    /// Other first lines that were filmed right after it.
+    var hooks: [JobClip]?
 
-    var spans: [SourceSpan] { clips.map(\.job.span) }
-    var duration: MediaTime { clips.reduce(.zero) { $0 + $1.job.selection.duration } }
+    var spans: [SourceSpan] { clips.map(\.job.span) + (hooks ?? []).map(\.span) }
+    var duration: MediaTime { (clips.map(\.job) + (hooks ?? [])).reduce(.zero) { $0 + $1.selection.duration } }
 }
+
+/// The same recording was chosen twice.
+struct AlreadyHere: Error {}
 
 struct Toast: Equatable {
     let text: String
@@ -45,6 +52,8 @@ final class AppModel {
         case newVideo, rehearsal
         /// One missing line for a project that already exists.
         case pickup(ProjectID, line: String)
+        /// Another first line for a project that already exists.
+        case hook(ProjectID)
         var id: Self { self }
     }
 
@@ -73,6 +82,7 @@ final class AppModel {
     var toast: Toast?
     /// What to do once the open sheet has gone. Two things can't be presented at once.
     @ObservationIgnored private var afterSheet: (() -> Void)?
+    @ObservationIgnored private var afterCamera: (() -> Void)?
 
     private let introFile: StoredValue<OnboardingProgress>
     private let draftFile: StoredValue<Draft>
@@ -109,6 +119,7 @@ final class AppModel {
         changedDates = found.dates
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "TrimSample"), project("sample-sweet-coffee") == nil { addSample() }
+        if UserDefaults.standard.bool(forKey: "TrimDressed"), let dressed = try? await DressedSample.make(in: storage) { save(dressed) }
         #endif
         isLoaded = true
         queue.recoverAfterRestart()
@@ -155,6 +166,14 @@ final class AppModel {
     func sheetDidClose() {
         let next = afterSheet
         afterSheet = nil
+        next?()
+    }
+
+    func openCamera(_ purpose: Camera, then next: @escaping () -> Void) { (afterCamera, camera) = (next, purpose) }
+
+    func cameraDidClose() {
+        let next = afterCamera
+        afterCamera = nil
         next?()
     }
 
@@ -250,8 +269,8 @@ final class AppModel {
         guard unreadable.isEmpty else { return }
         var needed = Set((projects + deleted).flatMap(\.material.assets).map(\.fileName))
         for project in projects + deleted { needed.formUnion(project.insertedFiles) }
-        needed.formUnion(queue.jobs.flatMap(\.clips).map(\.asset.fileName))
-        needed.formUnion(draft.clips.map(\.job.asset.fileName))
+        needed.formUnion(queue.jobs.flatMap(\.files).map(\.asset.fileName))
+        needed.formUnion((draft.clips.map(\.job) + (draft.hooks ?? [])).map(\.asset.fileName))
         let files = (try? FileManager.default.contentsOfDirectory(at: storage.originals, includingPropertiesForKeys: nil)) ?? []
         for file in files where !needed.contains(file.lastPathComponent) { try? FileManager.default.removeItem(at: file) }
     }
@@ -281,12 +300,26 @@ final class AppModel {
         draft.clips.append(Draft.Clip(job: JobClip(asset: asset, marks: marks), shape: info.naturalShape))
     }
 
+    /// Another first line for the video that was just filmed. It isn't a clip of its own.
+    func addHookToDraft(_ url: URL) async throws {
+        let (asset, _) = try await ClipImporter.keep(url, in: storage.originals, origin: .pickup)
+        guard !((draft.hooks ?? []) + draft.clips.map(\.job)).contains(where: { $0.id == asset.id }) else { throw AlreadyHere() }
+        draft.hooks = (draft.hooks ?? []) + [JobClip(asset: asset)]
+    }
+
+    func removeDraftHook(_ id: AssetID) {
+        let left = (draft.hooks ?? []).filter { $0.id != id }
+        draft.hooks = left.isEmpty ? nil : left
+        tidyOriginals()
+    }
+
     func discardDraftClips() {
-        draft.clips = []
+        (draft.clips, draft.hooks) = ([], nil)
         tidyOriginals()
     }
 
     nonisolated static func words(for error: Error) -> String {
+        if error is AlreadyHere { return "That video is already in here. Choose another one." }
         if error as? ListeningError == .needsDownload { return JobFailure.needsDownload.words }
         switch error as? UsageError {
         case .needsPlan: return JobFailure.needsPlan.words
@@ -341,10 +374,13 @@ final class AppModel {
         guard !draft.clips.isEmpty else { return }
         if let blocker = blocker(for: draft.spans) { throw blocker }
         let batches = draft.combines ? [draft.clips] : draft.clips.map { [$0] }
-        let jobs = zip(titles(batches.count), batches).map { title, clips in
+        let language = draft.language ?? preferences.language
+        let jobs = zip(titles(batches.count), batches).enumerated().map { index, batch in
+            let (title, clips) = batch
             var style = preferences.style
             if clips.contains(where: { $0.shape == .original }) { style.shape = .original }
-            return ProcessingJob(title: title, clips: clips.map(\.job), script: draft.script, brief: draft.brief, style: style)
+            return ProcessingJob(title: title, clips: clips.map(\.job), script: draft.script, brief: draft.brief, style: style,
+                                 language: language, hooks: index == 0 ? draft.hooks : nil)
         }
         for job in jobs {
             try reserve(job.id.rawValue, job.spans)
@@ -394,6 +430,8 @@ final class AppModel {
         } catch { say("There aren’t enough minutes left for this video.") }
     }
 
+    func locale(_ language: String?) -> Locale { language.map(Locale.init(identifier:)) ?? preferences.locale }
+
     private func saveQueue() { try? queueFile.save(queue) }
 
     private func runNext() {
@@ -403,7 +441,7 @@ final class AppModel {
             // iOS is about to pause the app. The job starts again next time.
             self?.running?.task.cancel()
         }
-        let (analyst, storage, locale) = (self.analyst, self.storage, preferences.locale)
+        let (analyst, storage, locale) = (self.analyst, self.storage, self.locale(job.language))
         #if DEBUG
         let picker: (any LinePicking)? = OnlinePicker.ready
         #else
@@ -485,19 +523,30 @@ final class AppModel {
         #endif
     }
 
-    // MARK: Pickups
+    // MARK: Filming for a project that exists
 
-    /// Adds a newly filmed line to a project. Its minutes count like any other footage.
+    /// Adds a newly filmed line to a project.
     func addPickup(_ url: URL, to id: ProjectID, after anchor: SegmentID?) async throws {
+        try await add(url, to: id) { try $0.addPickup($1, segments: $2, after: anchor) }
+    }
+
+    /// Adds another first line beside the ones there are. The cut doesn't change until somebody picks it.
+    func addHook(_ url: URL, to id: ProjectID) async throws {
+        try await add(url, to: id) { try $0.addHook($1, segments: $2) }
+    }
+
+    /// Its minutes count like any other footage.
+    private func add(_ url: URL, to id: ProjectID, _ change: (inout ProjectDocument, SourceAsset, [SourceSegment]) throws -> Void) async throws {
         let (asset, _) = try await ClipImporter.keep(url, in: storage.originals, origin: .pickup)
+        guard project(id)?.material.asset(asset.id) == nil else { throw AlreadyHere() }
         let span = SourceSpan(fingerprint: asset.fingerprint, range: MediaRange(start: .zero, end: asset.duration))
         let ticket = "pickup-\(asset.id)"
         try reserve(ticket, [span])
         do {
-            let lines = try await analyst.pickup(asset, url: original(asset), locale: preferences.locale)
+            let lines = try await analyst.pickup(asset, url: original(asset), locale: locale(project(id)?.language))
             guard var project = project(id) else { throw ProjectStoreError.notFound(id) }
             if project.isCurrentRevisionSaved { try project.makeVersion() }
-            try project.addPickup(asset, segments: lines, after: anchor)
+            try change(&project, asset, lines)
             guard save(project) else { throw ImportError.noSpace }
             close(ticket, isDone: true)
         } catch {

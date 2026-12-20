@@ -6,6 +6,8 @@ import TrimMedia
 /// Product shots and other clips or photos, shown while the voice carries on.
 struct ClipsSheet: View {
     let editor: EditorModel
+    /// Opens on this one.
+    var id: InsertID?
     @State private var picked: PhotosPickerItem?
     @State private var isAdding = false
     @State private var problem: String?
@@ -20,6 +22,7 @@ struct ClipsSheet: View {
             if draft != nil { form } else { list }
         }
         .onChange(of: picked) { if let picked { add(picked) } }
+        .onAppear { if let id, let insert = editor.state.inserts?.first(where: { $0.id == id }) { open(insert) } }
     }
 
     // MARK: What's there
@@ -32,7 +35,7 @@ struct ClipsSheet: View {
         if !placed.isEmpty || !hidden.isEmpty {
             ListBox {
                 ForEach(placed, id: \.item.id) { insert in
-                    ActionRow(Self.name(insert.item), detail: "\(TimeText.clock(insert.range.start)) to \(TimeText.clock(insert.range.end))", token: Self.token(insert.item)) { open(insert.item) }
+                    ActionRow(Self.name(insert.item), detail: "\(TimeText.clock(insert.range.start)) to \(TimeText.clock(insert.range.end)) · \(insert.item.onTop == nil ? "Full screen" : "On top")", token: Self.token(insert.item)) { open(insert.item) }
                 }
                 ForEach(hidden) { insert in
                     ActionRow(Self.name(insert), detail: "Hidden, because its part was cut", token: Self.token(insert)) { open(insert) }
@@ -76,7 +79,18 @@ struct ClipsSheet: View {
     @ViewBuilder private var form: some View {
         let whole = editor.timeline.duration.seconds
         let longest = max(min(draft?.file.duration?.seconds ?? 120, whole, 120), 0.5)
-        if let plan = preview { MiniPlayer(plan: plan, loop: max(0, start - 0.5)...min(start + length + 0.5, whole), height: 270) }
+        if let plan = preview { MiniPlayer(plan: plan, loop: max(0, start - 0.5)...min(start + length + 0.5, whole), height: 250, touch: touch).padding(.bottom, 12) }
+        Segments(options: [(false, "Full screen"), (true, "On top")], selection: Binding { draft?.onTop != nil } set: {
+            draft?.onTop = $0 ? OnTop() : nil
+            settled = current
+        })
+        if let place = draft?.onTop {
+            Text("Drag it anywhere on the picture. Pinch to change its size.").trimType(.small).foregroundStyle(Palette.dim).padding(.top, 9)
+            SliderRow(title: "Size", says: "\(place.width / 10)%", value: Binding { Double(place.width) } set: {
+                draft?.onTop?.width = Int($0)
+                settled = current
+            }, limits: 100...1000, step: 20)
+        }
         if whole > 1 { SliderRow(title: "Starts at", says: TimeText.clock(start), value: $start, limits: 0...max(whole - 0.5, 0.5), step: 0.5) }
         if longest > 0.5 { SliderRow(title: "Stays for", says: Self.seconds(length), value: $length, limits: 0.5...longest, step: 0.5) }
         if let all = draft?.file.duration?.seconds, all - length > 0.5 {
@@ -92,6 +106,15 @@ struct ClipsSheet: View {
         Color.clear.frame(height: 0).task(id: current) {
             try? await Task.sleep(for: .milliseconds(350))
             if !Task.isCancelled { settled = current }
+        }
+    }
+
+    private var touch: MiniPlayer.Touch? {
+        guard let draft, draft.onTop != nil else { return nil }
+        return MiniPlayer.Touch(item: .insert(draft.id)) { spot, width in
+            self.draft?.onTop?.centre = spot
+            if let width { self.draft?.onTop?.width = width }
+            settled = current
         }
     }
 

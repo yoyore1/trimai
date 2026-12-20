@@ -6,8 +6,8 @@ import TrimMedia
 /// Plays a cut exactly as it will be exported.
 @MainActor @Observable
 final class CutPlayer {
-    /// The camera has its own sound settings. Changing them while it's open could silence the next take.
-    static var isCameraOpen = false
+    /// The camera and a voiceover have their own sound settings. Changing them while one is recording could silence it.
+    static var isMicrophoneInUse = false
 
     let player = AVPlayer()
     private(set) var time = 0.0
@@ -19,6 +19,10 @@ final class CutPlayer {
     /// Why there's nothing to play, in words for the creator.
     private(set) var problem: String?
     private(set) var loop: ClosedRange<Double>?
+    /// What is being played. Its look can change while it plays.
+    private(set) var cut: RenderedCut?
+    /// Goes up whenever the look changes, so outlines follow what they're drawn around.
+    private(set) var looks = 0
 
     @ObservationIgnored private var ticking: Any?
     @ObservationIgnored private var status: NSKeyValueObservation?
@@ -56,11 +60,21 @@ final class CutPlayer {
         player.pause()
         duration = plan.duration.seconds
         time = min(max(position, 0), duration)
+        if isReady, problem == nil, show(plan) {
+            // Only the look changed, so the same cut carries on.
+            isLoading = false
+            (self.loop, stopsAt) = (loop, stop)
+            seek(to: time)
+            if play { self.play() }
+            return
+        }
         isLoading = true
         loading = Task {
             do {
                 let cut = try await CutRenderer.render(plan)
                 guard !Task.isCancelled else { return }
+                self.cut = cut
+                looks += 1
                 player.replaceCurrentItem(with: cut.playerItem())
                 (problem, isReady, isLoading, isSeeking, target) = (nil, true, false, false, nil)
                 seek(to: time)
@@ -70,9 +84,29 @@ final class CutPlayer {
                 guard !Task.isCancelled else { return }
                 (problem, isReady, isLoading) = ("The original video can’t be opened.", false, false)
                 player.replaceCurrentItem(with: nil)
+                self.cut = nil
             }
         }
     }
+
+    /// Shows a new look right away, for sliders and dragging. False when the cut has to be put together again.
+    @discardableResult
+    func show(_ plan: RenderPlan) -> Bool {
+        guard let cut, cut.show(plan) else { return false }
+        looks += 1
+        // A paused player only draws again when it's given its instructions anew.
+        if player.rate == 0 { player.currentItem?.videoComposition = cut.videoComposition.mutableCopy() as? AVVideoComposition }
+        return true
+    }
+
+    /// Text, photos and clips on the picture right now.
+    var onPicture: [OnPicture] {
+        _ = looks
+        return cut?.onPicture(at: MediaTime(rounding: time)) ?? []
+    }
+
+    /// Width divided by height.
+    var ratio: Double? { cut.map { $0.size.width / $0.size.height } }
 
     func play() {
         guard isReady else { return }
@@ -84,7 +118,7 @@ final class CutPlayer {
 
     private func prepareSound() {
         let sound = AVAudioSession.sharedInstance()
-        if !Self.isCameraOpen {
+        if !Self.isMicrophoneInUse {
             try? sound.setCategory(.playback)
         } else if sound.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
             // While filming, iPhones play through the earpiece unless they're told not to.

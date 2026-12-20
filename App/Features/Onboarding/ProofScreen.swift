@@ -56,7 +56,7 @@ struct ProofScreen: View {
         case .deadAir:
             return ("Cut the pauses.\nKeep the pour.", "Pip cut the false start. You decide if the quiet pour stays.", isIn ? "Pour protected" : "Pour removed", "TrimPipFace")
         case .bestTake:
-            return ("One shoot. Two openings.", "Choose how the same video starts. You can change it again in the editor.", "Hook \(project.hook?.number ?? 1)", "TrimPipFace")
+            return ("One shoot. Two hooks.", "Choose how the same video starts. You can change it again in the editor.", "Hook \(project.hook?.number ?? 1)", "TrimPipFace")
         case .lines:
             return ("Stay on script.\nKeep rolling.", "Tap through a few lines with Cue. The words stay by the camera as you rehearse.", "Line \(line + 1) of \(spoken(project).count)", "TrimCue")
         case .brief:

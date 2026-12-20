@@ -131,21 +131,15 @@ struct BriefSheet: View {
         playing = editor.preview(segment)
     }
 
-    private func restoring(_ evidence: SpokenEvidence) -> EditOperation {
-        if let take = editor.material.take(including: evidence.segmentID), let group = editor.material.takeGroup(containing: take),
-           editor.state.chosenTakes[group.id] != take {
-            return .chooseTake(group: group.id, take: take)
-        }
-        return .restoreRange(evidence.segmentID)
-    }
+    private func restoring(_ evidence: SpokenEvidence) -> [EditOperation] { editor.state.bringingBack(evidence.segmentID, in: editor.material) }
 
     private func restoreTitle(_ evidence: SpokenEvidence) -> String {
-        guard let next = try? editor.state.applying([restoring(evidence)], origin: .creator, material: editor.material) else { return "Restore" }
+        guard let next = try? editor.state.applying(restoring(evidence), origin: .creator, material: editor.material) else { return "Restore" }
         let added = Int((next.timeline(in: editor.material).duration - editor.timeline.duration).seconds.rounded())
         return added == 0 ? "Restore" : "Restore · \(added > 0 ? "+" : "−")\(abs(added))s"
     }
 
-    private func restore(_ evidence: SpokenEvidence) { editor.apply([restoring(evidence)], "Restored a line") }
+    private func restore(_ evidence: SpokenEvidence) { editor.apply(restoring(evidence), "Restored a line") }
 
     private func film(_ requirement: Requirement) {
         editor.leaveSheet { editor.app.camera = .pickup(editor.project.id, line: requirement.rule.words) }

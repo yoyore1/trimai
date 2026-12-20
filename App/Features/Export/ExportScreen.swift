@@ -11,7 +11,10 @@ struct ExportScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var work = Work.ready
     @State private var task: Task<Void, Never>?
-    @State private var size: CGSize?
+    @State private var quality = SaveQuality.standard
+    @State private var offered: [(quality: SaveQuality, size: CGSize)] = []
+    /// The same edit can be saved again in another quality.
+    @State private var wantsAnother = false
     @State private var belowHeight: CGFloat = 190
 
     var body: some View {
@@ -33,7 +36,14 @@ struct ExportScreen: View {
             }
             .background(Palette.canvas.ignoresSafeArea())
             .onDisappear { task?.cancel() }
-            .task(id: project.state) { size = try? await CutRenderer.render(app.plan(for: project)).size }
+            .task(id: project.state) {
+                offered = (try? await CutRenderer.qualities(for: app.plan(for: project))) ?? []
+                #if DEBUG
+                // The sample is too small to have anything to choose from.
+                if UserDefaults.standard.bool(forKey: "TrimPretendSharp") { offered = SaveQuality.allCases.map { ($0, CGSize(width: $0.side, height: $0.side * 16 / 9)) } }
+                #endif
+                if !offered.contains(where: { $0.quality == quality }) { quality = .standard }
+            }
         }
     }
 
@@ -47,6 +57,7 @@ struct ExportScreen: View {
                 Text(measurements(project)).trimType(.small).foregroundStyle(Palette.dim).monospacedDigit()
             }
             Segments(options: [(false, "Clean video"), (true, "With captions")], selection: captions(project)).disabled(isRendering)
+            qualityRow(project)
             if project.state.brief != nil {
                 let results = project.briefResults
                 let open = results.filter(\.needsAttention)
@@ -61,6 +72,48 @@ struct ExportScreen: View {
         .padding(.bottom, 8)
     }
 
+    /// One row, already set to what's right for nearly everyone.
+    @ViewBuilder private func qualityRow(_ project: ProjectDocument) -> some View {
+        if offered.count > 1 {
+            ListBox {
+                HStack {
+                    RowLabel(token: Token("sparkles.tv"), title: "Quality", detail: "\(quality == .standard ? "Recommended · about" : "About") \(megabytes(quality, project))") { EmptyView() }
+                    Menu {
+                        Picker("Quality", selection: Binding { quality } set: { quality = $0; wantsAnother = true }) {
+                            ForEach(offered.reversed(), id: \.quality) { choice in
+                                Text(name(choice.quality, choice.size)).tag(choice.quality)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(offered.first { $0.quality == quality }.map { short($0.quality, $0.size) } ?? "").trimType(.bodyBold)
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(Palette.action).frame(minWidth: 44, minHeight: 44).fixedSize()
+                    }
+                    .disabled(isRendering).accessibilityLabel("Quality").accessibilityIdentifier("quality")
+                }
+                .rowLine()
+            }
+        }
+    }
+
+    private func name(_ quality: SaveQuality, _ size: CGSize) -> String {
+        switch quality {
+        case .ultra: "4K, sharpest"
+        case .standard: "\(short(quality, size)) (Recommended)"
+        case .small: "\(short(quality, size)), smaller file"
+        }
+    }
+
+    private func short(_ quality: SaveQuality, _ size: CGSize) -> String { quality == .ultra ? "4K" : "\(Int(min(size.width, size.height)))p" }
+
+    private func megabytes(_ quality: SaveQuality, _ project: ProjectDocument) -> String {
+        // It's an estimate, so no decimals that look exact.
+        let size = quality.bytesPerSecond * project.timeline.duration.seconds / 1_000_000
+        return size < 1000 ? "\(max(1, Int(size.rounded()))) MB" : "\((size / 1000).formatted(.number.precision(.fractionLength(1)))) GB"
+    }
+
     @ViewBuilder private func footer(_ project: ProjectDocument) -> some View {
         VStack(spacing: 8) {
             if case .rendering(let progress) = work {
@@ -68,7 +121,7 @@ struct ExportScreen: View {
                     .accessibilityElement().accessibilityLabel("Saving").accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
                 Text(progress < 0.97 ? "Making your video…" : "Checking the file…").trimType(.small).foregroundStyle(Palette.dim)
                 Button("Cancel") { task?.cancel() }.buttonStyle(.soft)
-            } else if let saved = savedExport(project) {
+            } else if !wantsAnother, let saved = savedExport(project) {
                 Button("See saved version") { app.path.append(.saved(id, saved.id)) }.buttonStyle(.primary)
             } else {
                 let hasProblem = project.briefResults.contains(where: \.needsAttention)
@@ -76,7 +129,7 @@ struct ExportScreen: View {
                     Label(hasProblem ? "Save anyway" : "Save version \(project.version.number)", systemImage: "square.and.arrow.down")
                 }
                 .buttonStyle(.primary).accessibilityIdentifier("save-version")
-                Text(project.state.captions.isOn ? "Captions become part of the picture." : "No captions, music, logo or watermark.")
+                Text(project.state.captions.isOn ? "Captions become part of the picture." : "No logo or watermark.")
                     .trimType(.small).foregroundStyle(Palette.dim).multilineTextAlignment(.center)
             }
         }
@@ -85,7 +138,7 @@ struct ExportScreen: View {
 
     private func measurements(_ project: ProjectDocument) -> String {
         let length = TimeText.clock(project.timeline.duration)
-        return size.map { "\(length) · \(Int(min($0.width, $0.height)))p" } ?? length
+        return offered.first { $0.quality == quality }.map { "\(length) · \(short(quality, $0.size))" } ?? length
     }
 
     /// Nil when this exact edit hasn't been saved, or its file has gone.
@@ -121,7 +174,7 @@ struct ExportScreen: View {
                 UIApplication.shared.endBackgroundTask(background)
             }
             do {
-                let made = try await CutExporter.export(plan, to: file) { progress in
+                let made = try await CutExporter.export(plan, to: file, quality: quality) { progress in
                     Task { @MainActor in if case .rendering(let now) = work, progress > now { work = .rendering(progress) } }
                 }
                 guard var latest = app.project(id) else { return }
@@ -131,7 +184,7 @@ struct ExportScreen: View {
                     return
                 }
                 Feedback.send(.saved)
-                work = .ready
+                (work, wantsAnother) = (.ready, false)
                 app.path = [.editor(id), .saved(id, record.id)]
             } catch is CancellationError {
                 work = .ready

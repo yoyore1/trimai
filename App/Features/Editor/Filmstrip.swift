@@ -12,6 +12,11 @@ struct Filmstrip: View {
     @State private var dragged: MediaRange?
     /// Zoomed in by itself to make a short part big enough to hold.
     @State private var zoomedForPart = false
+    @State private var lifting: Lift?
+    @State private var waiting: Task<Void, Never>?
+
+    /// A part that's held above the strip, and where the finger is.
+    private struct Lift { let block: MovableBlock; let blocks: [MovableBlock]; var next: Rearrangement; var x: CGFloat }
 
     fileprivate static let height: CGFloat = 54
     private static let frameWidth: CGFloat = 30.4
@@ -29,12 +34,21 @@ struct Filmstrip: View {
     var body: some View {
         let pieces = editor.stripPieces
         Sliding(player: editor.player, width: width, scale: scale) {
-            ZStack(alignment: .leading) {
-                ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in group(piece) }
-                if !editor.isComparing { extras }
-                if let part = editor.part { frame(around: part) }
+            VStack(alignment: .leading, spacing: 4) {
+                ZStack(alignment: .leading) {
+                    ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+                        let isLifted = isLifted(piece)
+                        group(piece).offset(x: shift(piece)).offset(y: isLifted ? -7 : 0).opacity(isLifted ? 0.92 : 1)
+                            .shadow(color: .black.opacity(isLifted ? 0.6 : 0), radius: 8, y: 4).zIndex(isLifted ? 1 : 0)
+                    }
+                    if !editor.isComparing, lifting == nil { extras }
+                    if let part = editor.part, lifting == nil { frame(around: part) }
+                }
+                .frame(width: width * scale, height: Self.height, alignment: .leading)
+                .animation(.trimQuick, value: lifting?.next)
+                .padding(.vertical, 6)
+                if !editor.isComparing, editor.state.sounds != nil, width > 0 { SoundRow(editor: editor, width: width * scale) }
             }
-            .frame(width: width * scale, height: Self.height, alignment: .leading)
         }
         .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -186,7 +200,12 @@ struct Filmstrip: View {
         DragGesture(minimumDistance: 0)
             .onChanged { touch in
                 guard pinchedFrom == nil else { return }
-                if grabbedAt == nil { grabbedAt = editor.player.time }
+                if grabbedAt == nil {
+                    grabbedAt = editor.player.time
+                    if touch.startLocation.y <= 66 { waitToLift(touch.startLocation.x) }
+                }
+                if lifting != nil { return hold(at: touch.location.x) }
+                if abs(touch.translation.width) > 8 || abs(touch.translation.height) > 12 { waiting?.cancel() }
                 if scale <= 1.01 {
                     editor.player.scrub(to: time(at: touch.location.x))
                 } else if abs(touch.translation.width) > 3 {
@@ -196,6 +215,11 @@ struct Filmstrip: View {
             .onEnded { touch in
                 let wasAt = grabbedAt ?? editor.player.time
                 grabbedAt = nil
+                waiting?.cancel()
+                if let lifting {
+                    self.lifting = nil
+                    return editor.drop(lifting.next)
+                }
                 guard pinchedFrom == nil, abs(touch.translation.width) < 5, width > 0 else { return }
                 let tapped = scale <= 1.01 ? time(at: touch.location.x)
                     : wasAt + Double((touch.location.x - width / 2) / (width * scale)) * editor.player.duration
@@ -206,9 +230,54 @@ struct Filmstrip: View {
             }
     }
 
+    // MARK: Putting parts in another order
+
+    /// A finger that stays still for a moment picks the part up.
+    private func waitToLift(_ x: CGFloat) {
+        guard !editor.isComparing, editor.part == nil || scale <= 1.01 || zoomedForPart else { return }
+        waiting = Task {
+            try? await Task.sleep(for: .milliseconds(420))
+            guard !Task.isCancelled, pinchedFrom == nil, grabbedAt != nil else { return }
+            let blocks = editor.timeline.blocks(in: editor.material)
+            let seconds = scale <= 1.01 ? time(at: x) : editor.player.time + Double((x - width / 2) / (width * scale)) * editor.player.duration
+            guard blocks.count > 1, let block = blocks.last(where: { $0.range.start.seconds <= seconds }) else { return }
+            editor.player.pause()
+            editor.pick(nil)
+            // Every place it could go has to be in reach of the finger.
+            zoomedForPart = false
+            withAnimation(.trimQuick) {
+                scale = 1
+                lifting = Lift(block: block, blocks: blocks, next: Rearrangement(blocks, holding: block.id, middle: MediaTime(rounding: time(at: x))), x: x)
+            }
+            Feedback.send(.cut)
+        }
+    }
+
+    private func hold(at x: CGFloat) {
+        guard let old = lifting else { return }
+        let next = Rearrangement(old.blocks, holding: old.block.id, middle: MediaTime(rounding: max(0, time(at: x))))
+        if next != old.next { Feedback.send(.choice) }
+        lifting?.next = next
+        lifting?.x = x
+    }
+
+    private func block(of piece: Piece) -> MovableBlock? { lifting?.blocks.last { $0.range.start.seconds <= piece.start + 0.001 } }
+    private func isLifted(_ piece: Piece) -> Bool { lifting.map { $0.block.id == block(of: piece)?.id } ?? false }
+
+    /// The held part follows the finger. The others make room for it.
+    private func shift(_ piece: Piece) -> CGFloat {
+        guard let lifting, let block = block(of: piece) else { return 0 }
+        if block.id == lifting.block.id {
+            let middle = x(block.range.start.seconds + block.range.duration.seconds / 2)
+            return lifting.x - middle
+        }
+        return x(lifting.next.shifts[block.id]?.seconds ?? 0)
+    }
+
     private var pinch: some Gesture {
         MagnifyGesture()
             .onChanged { touch in
+                waiting?.cancel()
                 let start = pinchedFrom ?? scale
                 pinchedFrom = start
                 zoomedForPart = false
@@ -236,9 +305,9 @@ private struct Sliding<Content: View>: View {
         content
             .offset(x: isZoomed ? width / 2 - width * scale * share : 0)
             .frame(width: width, alignment: .leading)
-            .clipped()
+            .clipShape(Rectangle().inset(by: 0).offset(y: -12).size(width: width, height: 400))
             .overlay(alignment: .leading) {
-                Capsule().fill(.white).frame(width: 4, height: 66).shadow(color: .black.opacity(0.4), radius: 2)
+                Capsule().fill(.white).frame(width: 4).frame(maxHeight: .infinity).shadow(color: .black.opacity(0.4), radius: 2)
                     .offset(x: isZoomed ? width / 2 - 2 : width * share - 2).allowsHitTesting(false)
             }
     }

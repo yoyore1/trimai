@@ -81,8 +81,8 @@ final class ScreenTests: XCTestCase {
         // The sample's pauses are already gone, and Pip says so instead of pretending.
         phone.expect("pip-answer", says: "no ordinary pauses left")
         phone.snap("pip has nothing to change")
-        phone.tap(button: "Zoom in on the opening")
-        phone.expect("pip-title", says: "opening")
+        phone.tap(button: "Zoom in on the hook")
+        phone.expect("pip-title", says: "hook")
         phone.settle(1)
         phone.snap("pip’s suggestion")
         phone.tap("pip-apply")

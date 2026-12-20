@@ -26,32 +26,59 @@ struct PreviewSheet: View {
 
 /// A small player with its own copy of the cut, so the editor behind it stays where it was.
 struct MiniPlayer: View {
+    /// Something on the picture that can be dragged right here.
+    struct Touch {
+        let item: OnPicture.Item
+        let change: (Spot, Int?) -> Void
+    }
+
     let plan: RenderPlan
     var start = 0.0
     /// Plays just this stretch, over and over.
     var loop: ClosedRange<Double>?
     var height: CGFloat = 250
+    var isMarked = false
+    var touch: Touch?
     @State private var player = CutPlayer()
 
+    private struct Wanted: Equatable { let plan: RenderPlan; let loop: ClosedRange<Double>? }
+
     var body: some View {
-        Button { player.toggle() } label: {
-            ZStack {
-                Palette.surround
-                PlayerSurface(player: player.player, fills: plan.shape == .vertical)
-                if let problem = player.problem {
-                    Text(problem).trimType(.small).foregroundStyle(.white).padding()
-                } else if !player.isPlaying {
-                    PlayMark(size: 49)
-                }
+        let picture = ZStack {
+            Palette.surround
+            PlayerSurface(player: player.player)
+            if let problem = player.problem {
+                Text(problem).trimType(.small).foregroundStyle(.white).padding()
+            } else if !player.isReady {
+                ProgressView().tint(.white)
+            } else if !player.isPlaying, touch == nil {
+                PlayMark(size: 49)
             }
-            .aspectRatio(9 / 16, contentMode: .fit)
-            .overlay(alignment: .bottomTrailing) { TimeBadge(seconds: player.time).padding(9) }
-            .clipShape(.rect(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .aspectRatio(plan.shape.ratio ?? player.ratio ?? 9 / 16, contentMode: .fit)
+        .overlay(alignment: .bottomTrailing) { TimeBadge(seconds: player.time).padding(9) }
+        .clipShape(.rect(cornerRadius: 18, style: .continuous))
+        .overlay { if isMarked { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.apricot, lineWidth: 3).allowsHitTesting(false) } }
+        Group {
+            if let touch {
+                picture.overlay {
+                    PictureTouch(player: player, held: .constant(touch.item), only: touch.item, showsGuides: plan.shape == .vertical, tap: player.toggle) { _, spot, width, isDone in
+                        touch.change(spot, width)
+                        if isDone { player.play() }
+                    }
+                }
+                .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityAction { player.toggle() }
+            } else {
+                Button { player.toggle() } label: { picture }.buttonStyle(.plain)
+            }
+        }
         .frame(height: height).frame(maxWidth: .infinity)
-        .accessibilityLabel(player.isPlaying ? "Pause preview" : "Play preview")
-        .onChange(of: plan, initial: true) { player.load(plan, at: loop?.lowerBound ?? start, play: true, loop: loop) }
+        .accessibilityLabel(player.isPlaying ? "Pause preview" : "Play preview").accessibilityIdentifier("preview")
+        .onChange(of: Wanted(plan: plan, loop: loop), initial: true) { old, new in
+            // A new look carries on from where it is. Anything else starts again.
+            if old.loop == new.loop, old != new, player.isReady, player.show(plan) { return }
+            player.load(plan, at: loop?.lowerBound ?? start, play: true, loop: loop)
+        }
         .onDisappear { player.pause() }
     }
 }

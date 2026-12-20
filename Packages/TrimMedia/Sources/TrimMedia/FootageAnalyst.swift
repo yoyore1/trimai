@@ -26,7 +26,12 @@ public struct FootageAnalyst: Sendable {
             try Task.checkCancellation()
         }
         let cut = try FirstCutBuilder.build(evidence, script: job.script, style: job.style, brief: job.brief, choice: choice)
-        return try ProjectDocument(id: job.id, title: job.title, material: cut.material, firstCut: cut.state, createdAt: job.createdAt)
+        var project = try ProjectDocument(id: job.id, title: job.title, material: cut.material, firstCut: cut.state, createdAt: job.createdAt, language: job.language)
+        // The same recording can't be in a project twice.
+        for hook in job.hooks ?? [] where project.material.asset(hook.asset.id) == nil {
+            try project.addHook(hook.asset, segments: try await pickup(hook.asset, url: originals(hook.asset), locale: locale))
+        }
+        return project
     }
 
     /// The new lines in a short extra recording, ready to drop into a project that already exists.

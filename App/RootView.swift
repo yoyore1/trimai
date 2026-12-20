@@ -34,7 +34,7 @@ struct RootView: View {
             }
             .environment(\.allowsMotion, allowsMotion)
         }
-        .fullScreenCover(item: $app.camera) { CameraScreen(purpose: $0).environment(\.allowsMotion, allowsMotion) }
+        .fullScreenCover(item: $app.camera, onDismiss: app.cameraDidClose) { CameraScreen(purpose: $0).environment(\.allowsMotion, allowsMotion) }
         .task { await app.start() }
         .onChange(of: phase) { if phase == .active { app.becameActive() } }
     }

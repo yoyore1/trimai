@@ -108,7 +108,7 @@ extension OnlinePicker: PipThinking {
 struct PretendPip: PipThinking {
     func answer(to request: String, about lines: [PipLine]) async -> String? {
         try? await Task.sleep(for: .seconds(1))
-        return #"{"kind":"edit","cut":[2,4],"pace":"same","start":0,"zoom":[1],"captions":"same","say":"I’d lose the two lines that slow it down and zoom in on your opening."}"#
+        return #"{"kind":"edit","cut":[2,4],"pace":"same","start":0,"zoom":[1],"captions":"same","say":"I’d lose the two lines that slow it down and zoom in on your hook."}"#
     }
 }
 

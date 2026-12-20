@@ -88,6 +88,9 @@ public struct DeviceListener: Listening {
         return found.filter { seen.insert($0.identifier(.bcp47)).inserted }.sorted { $0.identifier < $1.identifier }
     }
 
+    /// The one that will really be used for what somebody speaks.
+    public static func match(for locale: Locale) async -> Locale? { LanguageMatch.best(for: locale, in: await languages()) }
+
     public static func canRead(_ locale: Locale) async -> Bool { LanguageMatch.best(for: locale, in: await languages()) != nil }
 }
 

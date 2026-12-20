@@ -1,5 +1,6 @@
 import SwiftUI
 import TrimCore
+import TrimMedia
 
 /// The last look before any work starts: which clips, how much of each, in what order, and what it costs.
 struct ReviewScreen: View {
@@ -8,6 +9,8 @@ struct ReviewScreen: View {
     @State private var isConfirmingExit = false
     @State private var problem: String?
     @State private var playing: PreviewRequest?
+    /// The language Preferences leads to, by name.
+    @State private var usual = "Same as iPhone"
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -36,8 +39,15 @@ struct ReviewScreen: View {
                     option("Edit each separately", "\(app.draft.clips.count) projects, one at a time", isOn: !app.draft.combines) { app.draft.combines = false }
                 }
             }
+            if let hooks = app.draft.hooks {
+                SectionTitle(hooks.count == 1 ? "Your other hook" : "Your other hooks")
+                ListBox { ForEach(Array(hooks.enumerated()), id: \.element.id) { index, hook in row(index + 2, hook) } }
+                Text("Same video, different first line. You pick one in the editor.").trimType(.small).foregroundStyle(Palette.dim).padding(.top, 8)
+            }
             SectionTitle("Goes with it")
             ListBox {
+                LanguageRow(title: "Speaking", detail: "This video only", automatic: usual, selection: $app.draft.language)
+                    .accessibilityIdentifier("speaking")
                 attachment("Script", app.draft.script.map { "\(TimeText.count(ScriptFollower.lines(of: $0).count, "line"))" } ?? "Optional. Helps Pip pick the right take",
                            token: Token(image: "TrimCue", tint: .mint), isSet: app.draft.script != nil, open: .script) { app.draft.script = nil }
                 attachment("Brand brief", app.draft.brief.map { TimeText.count($0.requirements.count, "check") } ?? "Optional. Scout checks the cut against it",
@@ -48,6 +58,22 @@ struct ReviewScreen: View {
         }
         .videoPicker(isPresented: $isPicking) { items in Task { problem = await app.importVideos(items) } }
         .sheet(item: $playing) { PreviewSheet(request: $0) }
+        .task(id: app.preferences.language) {
+            let locale = app.preferences.locale
+            if let found = await Task.detached(operation: { await DeviceListener.match(for: locale) }).value { usual = LanguageRow.name(found) }
+        }
+    }
+
+    private func row(_ number: Int, _ hook: JobClip) -> some View {
+        HStack(spacing: 0) {
+            Button { playing = PreviewRequest(title: "Hook \(number)", clips: [(app.original(hook.asset), hook.selection)], shape: app.draft.clips.first?.shape ?? .vertical) } label: {
+                RowLabel(token: Token("play.fill", tint: .peach), title: "Hook \(number)", detail: TimeText.clock(hook.selection.duration)) { EmptyView() }
+            }
+            .buttonStyle(.press).accessibilityLabel("Play hook \(number)")
+            Button("Remove hook \(number)", systemImage: "xmark.circle.fill") { withAnimation(.trimQuick) { app.removeDraftHook(hook.id) } }
+                .labelStyle(.iconOnly).foregroundStyle(Palette.dim).frame(minWidth: 44, minHeight: 44)
+        }
+        .rowLine()
     }
 
     @ViewBuilder private var footer: some View {

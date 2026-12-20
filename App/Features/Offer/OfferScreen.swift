@@ -106,7 +106,7 @@ struct OfferScreen: View {
     private func payoff(_ project: ProjectDocument) -> String {
         func has(_ shot: DemoReel.Shot) -> Bool { project.timeline.clip(for: SegmentID(shot.rawValue)) != nil }
         switch isSheet ? .deadAir : app.intro.proof {
-        case .bestTake: return "One shoot. Two openings."
+        case .bestTake: return "One shoot. Two hooks."
         case .lines: return "Stay on script. Keep rolling."
         case .brief: return has(.code) ? "Every line your client asked for." : "Catch it before your client does."
         case .deadAir: return has(.pour) ? "Cut the pauses. Keep the pour." : "Cut the pauses. Keep it moving."

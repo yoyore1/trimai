@@ -26,12 +26,12 @@ struct WordsSheet: View {
             Button { toggle(sentence) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(sentence.text).trimType(.body).strikethrough(!isIn).foregroundStyle(isIn ? Palette.text : Palette.dim)
-                    if !isIn { Label(sentence.isOtherTake ? "Another take. Tap to use it" : "Cut. Tap to bring it back", systemImage: "arrow.uturn.backward").trimType(.small).foregroundStyle(Palette.action) }
+                    if !isIn { Label(sentence.isReplaced ? "Replaced by your new hook. Tap to bring it back" : sentence.isOtherTake ? "Another take. Tap to use it" : "Cut. Tap to bring it back", systemImage: "arrow.uturn.backward").trimType(.small).foregroundStyle(Palette.action) }
                 }
                 .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.press)
-            .accessibilityLabel(sentence.text).accessibilityValue(isIn ? "In the cut" : sentence.isOtherTake ? "Another take" : "Cut")
+            .accessibilityLabel(sentence.text).accessibilityValue(isIn ? "In the cut" : sentence.isReplaced ? "Replaced by your new hook" : sentence.isOtherTake ? "Another take" : "Cut")
             .accessibilityHint(isIn ? "Cuts this sentence" : "Brings it back").accessibilityIdentifier("sentence-\(sentence.id)")
             CircleButton(symbol: "play.fill", label: "Play this sentence", look: .plain, size: 34) {
                 guard let asset = editor.material.segment(sentence.segmentID).flatMap({ editor.material.asset($0.assetID) }) else { return }

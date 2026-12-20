@@ -10,6 +10,8 @@ public struct SpokenSentence: Hashable, Sendable, Identifiable {
     public let heard: Set<WordID>
     /// Said in a take that isn't the one in the cut.
     public let isOtherTake: Bool
+    /// A new hook plays instead of it.
+    public let isReplaced: Bool
 
     public var id: WordID { words[0].id }
     public var text: String { words.map(\.text).joined(separator: " ") }
@@ -32,10 +34,12 @@ extension EditState {
         let known = Set(ids)
         ids += material.segments.map(\.id).filter { !known.contains($0) }
         return ids.compactMap(material.segment).flatMap { segment -> [SpokenSentence] in
-            let isOther = material.take(including: segment.id).map { take in material.takeGroup(containing: take).map { chosenTakes[$0.id] != take } ?? false } ?? false
+            let isOther = material.take(including: segment.id).map { take in material.takeGroup(containing: take).map { chosenTakes[$0.id] != take } ?? false }
+                ?? (filmedHook(with: segment.id).map { $0.id != hooks?.chosen } ?? false)
             return segment.sentences.map { words, range in
                 SpokenSentence(segmentID: segment.id, words: words, range: range, heard: heard.intersection(words.map(\.id)),
-                               isOtherTake: isOther && !words.contains { heard.contains($0.id) })
+                               isOtherTake: isOther && !words.contains { heard.contains($0.id) },
+                               isReplaced: !isOther && isReplacedByHook(range, of: segment.id, in: material))
             }
         }
     }
@@ -50,10 +54,11 @@ extension EditState {
     /// Puts one sentence back, and only that one.
     public func restoring(_ sentence: SpokenSentence, in material: SourceMaterial) -> [EditOperation] {
         let id = sentence.segmentID
+        if sentence.isOtherTake, let hook = filmedHook(with: id) { return [.chooseHook(hook.id)] }
         if sentence.isOtherTake, let take = material.take(including: id), let group = material.takeGroup(containing: take) {
             return [.chooseTake(group: group.id, take: take)]
         }
-        guard timeline(in: material).clip(for: id) == nil else { return [.uncutRange(id, sentence.range)] }
+        guard timeline(in: material).clip(for: id) == nil, !sentence.isReplaced else { return [.uncutRange(id, sentence.range)] }
         let others = sentences(in: material).filter { $0.segmentID == id && $0.id != sentence.id }
         return [.restoreRange(id)] + (others.isEmpty ? [] : [.unlock(id)]) + others.map { .cutRange(id, $0.range) }
     }

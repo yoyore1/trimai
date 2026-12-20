@@ -122,23 +122,25 @@ public struct PipInterpreter {
 
     private func opening(_ words: [String], _ says: (String...) -> Bool, removes: Bool) -> PipReply {
         guard !removes else { return remove(words, isEverywhere: false) }
-        guard let group = material.opening ?? (material.takeGroups.count == 1 ? material.takeGroups[0] : nil),
-              group.takes.count > 1, let current = state.chosenTakes[group.id],
-              let index = group.takes.firstIndex(of: current) else {
-            return .answer("I only found one opening in this footage.")
+        var hooks = state.hookChoices(in: material)
+        var index = hooks.firstIndex(of: state.currentHook(in: material)) ?? 0
+        if hooks.count == 1, material.takeGroups.count == 1, let current = state.chosenTakes[material.takeGroups[0].id] {
+            // The only line with several takes, even if it isn't the first one.
+            hooks = material.takeGroups[0].takes.map(HookChoice.take)
+            index = hooks.firstIndex(of: .take(current)) ?? 0
         }
+        guard hooks.count > 1 else { return .answer("I only found one hook in this footage. You can film another one in Hooks.") }
         var wanted: Int?
         for (number, names) in [["1", "first", "original"], ["2", "second"], ["3", "third"], ["4", "fourth"]].enumerated()
         where names.contains(where: words.contains) { wanted = number }
-        if says("last") { wanted = group.takes.count - 1 }
-        let target = wanted ?? (index + 1) % group.takes.count
-        guard group.takes.indices.contains(target) else {
-            return .answer("There are \(group.takes.count) openings in this footage.")
-        }
-        guard target != index else { return .answer("Opening \(target + 1) is already in.") }
-        guard !state.isProtected(current) else { return locked([current]) }
-        return suggest("Use opening \(target + 1)", [.chooseTake(group: group.id, take: group.takes[target])],
-                       note: "“\(material.transcript(ofTake: group.takes[target]))”")
+        if says("last") { wanted = hooks.count - 1 }
+        let target = wanted ?? (index + 1) % hooks.count
+        guard hooks.indices.contains(target) else { return .answer("There are \(hooks.count) hooks in this footage.") }
+        guard target != index else { return .answer("Hook \(target + 1) is already in.") }
+        let edits = state.using(hooks[target], in: material)
+        let locked = edits.compactMap { if case .unlock(let id) = $0 { id } else { nil } }
+        guard locked.isEmpty else { return self.locked(locked) }
+        return suggest("Use hook \(target + 1)", edits, note: material.words(of: hooks[target], in: state).map { "“\($0)”" })
     }
 
     private func fillers() -> PipReply {
@@ -253,6 +255,10 @@ public struct PipInterpreter {
             return zoomed.isEmpty ? .answer("Nothing is zoomed in.") : suggest("Remove the zoom", zoomed.map { .zoom($0, nil) })
         }
         func zoomIn(_ id: SegmentID) -> EditOperation { .zoom(id, Zoom(percent: 125)) }
+        let isHook = !Set(words).isDisjoint(with: ["hook", "opening", "opener", "intro"])
+        if isHook, let first = timeline.clips.first(where: { clip in candidates.contains { $0.id == clip.segmentID } }) {
+            return suggest("Zoom in on the hook", [zoomIn(first.segmentID)])
+        }
         if case .moments(let ids) = find(words, among: candidates) {
             if ids.count == 1 { return suggest("Zoom in on \(name(ids[0]))", [zoomIn(ids[0])]) }
             return options("Which shot?", ids, verb: "Zoom in on", zoomIn)
@@ -294,7 +300,7 @@ public struct PipInterpreter {
         let reached = duration(operations)
         if reached < limit { return suggest(goal, operations, note: "With \(done.joined(separator: " and ")).") }
 
-        // Lines the brief needs, the opening, and anything locked aren't on offer.
+        // Lines the brief needs, the hook, and anything locked aren't on offer.
         let needed = Set(project.briefResults.compactMap { result -> SegmentID? in
             if case .found(let evidence?) = result.status { evidence.segmentID } else { nil }
         })
@@ -314,7 +320,7 @@ public struct PipInterpreter {
             return .choose("\(start) Which line can go?", (enough + rest).prefix(5).map(\.1))
         }
         let held = inCut.filter { state.isProtected($0.id) }.map { name($0.id) }
-        let why = held.isEmpty ? "Everything left is the opening or needed for the brief."
+        let why = held.isEmpty ? "Everything left is the hook or needed for the brief."
             : "These are locked: \(held.joined(separator: ", ")). Unlock one to go shorter."
         guard !operations.isEmpty else { return .answer("\(TimeText.clock(timeline.duration)) is the shortest I can get. \(why)") }
         return suggest("Down to \(TimeText.clock(reached))", operations, note: "That’s the shortest I can get. \(why)")

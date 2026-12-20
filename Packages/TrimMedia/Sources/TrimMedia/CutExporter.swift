@@ -17,14 +17,14 @@ public struct ExportedFile: Hashable, Sendable {
 public enum CutExporter {
     /// Renders to a temporary file, checks it, and only then puts it in place. Nothing half-finished is ever left
     /// where the creator would find it. Cancelling the task cancels the render.
-    public static func export(_ plan: RenderPlan, to destination: URL, captionFont: String = CaptionArtist.defaultFont,
+    public static func export(_ plan: RenderPlan, to destination: URL, quality: SaveQuality = .standard, captionFont: String = CaptionArtist.defaultFont,
                               progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ExportedFile {
         let folder = destination.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try checkSpace(in: folder, for: plan.duration)
+        try checkSpace(in: folder, for: plan.duration, quality: quality)
         let shortest = plan.pieces.map(\.duration.seconds).min() ?? 0
         TestNotes.add("Saving \(plan.pieces.count) pieces, \(Self.exact(plan.duration.seconds)) s in all, the shortest \(Self.exact(shortest)) s")
-        let cut = try await CutRenderer.render(plan, captionFont: captionFont)
+        let cut = try await CutRenderer.render(plan, quality: quality, captionFont: captionFont)
         let temporary = folder.appendingPathComponent(".\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: temporary) }
 
@@ -40,7 +40,7 @@ public enum CutExporter {
 
         try Task.checkCancellation()
         do {
-            try await FileInspector.check(temporary, lasts: plan.duration, hasAudio: cut.hasAudio)
+            try await FileInspector.check(temporary, lasts: plan.duration, hasAudio: cut.hasAudio, soundLasts: cut.soundEnd)
         } catch {
             TestNotes.add("  The file was thrown away: \(error)")
             throw error
@@ -79,16 +79,16 @@ public enum CutExporter {
     }
 
     /// A generous guess at the file size, so a long export doesn't fail at the very end.
-    static func checkSpace(in folder: URL, for duration: MediaTime) throws {
+    static func checkSpace(in folder: URL, for duration: MediaTime, quality: SaveQuality = .standard) throws {
         let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         guard let free = values?.volumeAvailableCapacityForImportantUsage else { return }
-        if free < Int64(duration.seconds * 3_000_000) + 50_000_000 { throw ExportError.noSpace }
+        if free < Int64(duration.seconds * (quality == .ultra ? 12_000_000 : 3_000_000)) + 50_000_000 { throw ExportError.noSpace }
     }
 }
 
 /// Opens a finished file and checks that it plays from the first frame to the last.
 public enum FileInspector {
-    public static func check(_ url: URL, lasts expected: MediaTime, hasAudio: Bool) async throws {
+    public static func check(_ url: URL, lasts expected: MediaTime, hasAudio: Bool, soundLasts: MediaTime? = nil) async throws {
         func fail(_ reason: String) -> ExportError { .didNotCheckOut(reason) }
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw fail("The picture is missing") }
@@ -104,10 +104,11 @@ public enum FileInspector {
         }
         if hasAudio, let audio {
             let sound = try await timing(of: audio, in: asset)
-            TestNotes.add("  Sound: ending at \(CutExporter.exact(sound.end)) s, wanted \(wanted) s, in order: \(sound.isInOrder)")
+            let due = (soundLasts ?? expected).seconds
+            TestNotes.add("  Sound: ending at \(CutExporter.exact(sound.end)) s, wanted \(CutExporter.exact(due)) s, in order: \(sound.isInOrder)")
             guard sound.isInOrder else { throw fail("The sound is out of order") }
-            guard abs(sound.end - expected.seconds) < 0.25 else {
-                throw fail("The sound lasts \(CutExporter.exact(sound.end)) s instead of \(wanted) s")
+            guard abs(sound.end - due) < 0.25 else {
+                throw fail("The sound lasts \(CutExporter.exact(sound.end)) s instead of \(CutExporter.exact(due)) s")
             }
         }
         // Decoding the last frame proves the file isn't cut short.

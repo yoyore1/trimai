@@ -19,6 +19,10 @@ final class CameraModel {
 
     /// The line a pickup is for. Nil for a whole video.
     let pickupLine: String?
+    /// Filming only another first line, for a video that already exists or was just filmed.
+    private(set) var isHook: Bool
+    /// Cue asks once the takes are in. Saying no is as easy as closing the question.
+    var isOfferingHook = false
     private(set) var isRehearsing: Bool
     private(set) var phase = Phase.starting
     /// A retake never replaces an earlier take.
@@ -39,14 +43,18 @@ final class CameraModel {
     @ObservationIgnored private var listener: LiveListener?
     @ObservationIgnored private var waiting: Task<Void, Never>?
     private let preferences: Preferences
+    private let locale: Locale
     private let storage: Storage
 
-    init(purpose: AppModel.Camera, script: String?, preferences: Preferences, storage: Storage) {
+    init(purpose: AppModel.Camera, script: String?, locale: Locale, preferences: Preferences, storage: Storage) {
+        self.locale = locale
         self.preferences = preferences
         self.storage = storage
         isRehearsing = purpose == .rehearsal
         if case .pickup(_, let line) = purpose { pickupLine = line } else { pickupLine = nil }
-        follower = ScriptFollower(script: pickupLine ?? script ?? "")
+        let isHook = if case .hook = purpose { true } else { false }
+        self.isHook = isHook
+        follower = ScriptFollower(script: pickupLine ?? (isHook ? nil : script) ?? "")
     }
 
     var session: AVCaptureSession { recorder.session }
@@ -60,11 +68,14 @@ final class CameraModel {
     func open() async {
         guard !isRehearsing else { return phase = .ready }
         phase = .starting
+        #if DEBUG
+        if Self.pretends { return phase = .ready }
+        #endif
         do {
             guard CameraRecorder.hasCamera else { throw CameraError.noCamera }
             try await CameraRecorder.requestPermission()
             try await recorder.open(position, mirrored: preferences.mirrorsFrontCamera)
-            CutPlayer.isCameraOpen = true
+            CutPlayer.isMicrophoneInUse = true
             phase = .ready
             await prepareListening()
         } catch {
@@ -76,7 +87,7 @@ final class CameraModel {
         waiting?.cancel()
         stopListening()
         if !isRehearsing { recorder.close() }
-        CutPlayer.isCameraOpen = false
+        CutPlayer.isMicrophoneInUse = false
         Feedback.isSilenced = false
     }
 
@@ -137,6 +148,9 @@ final class CameraModel {
             return scroll()
         }
         phase = .busy
+        #if DEBUG
+        if Self.pretends { return pretend() }
+        #endif
         Task {
             // Nothing may buzz into the microphone from here on.
             Feedback.isSilenced = true
@@ -155,6 +169,24 @@ final class CameraModel {
             }
         }
     }
+
+    #if DEBUG
+    /// Simulators have no camera. Screen tests get a few seconds of the sample each time they press record.
+    private static var pretends: Bool { UserDefaults.standard.bool(forKey: "TrimPretendCamera") }
+    private static var pretended = 0
+
+    private func pretend() {
+        Task {
+            guard let clip = Sample.clip, let session = AVAssetExportSession(asset: AVURLAsset(url: clip), presetName: AVAssetExportPresetPassthrough) else { return }
+            Self.pretended += 1
+            let file = storage.recordings.appending(path: "pretend-\(Self.pretended)-\(Int(Date().timeIntervalSince1970)).mov")
+            (session.outputURL, session.outputFileType) = (file, .mov)
+            session.timeRange = CMTimeRange(start: CMTime(value: CMTimeValue(Self.pretended - 1) * 4, timescale: 1), duration: CMTime(value: Self.pretended == 1 ? 9 : 3, timescale: 1))
+            await session.export()
+            await finish(file)
+        }
+    }
+    #endif
 
     private func stop() async {
         phase = .busy
@@ -203,6 +235,14 @@ final class CameraModel {
         try? FileManager.default.removeItem(at: take.url)
     }
 
+    /// The video is in. Now only its first line again, said differently. The takes that weren't used stay in Storage.
+    func filmHook() {
+        stopListening()
+        (isHook, isOfferingHook, isReviewing) = (true, false, false)
+        (takes, chosen, notice) = ([], [], nil)
+        follower = ScriptFollower(script: "")
+    }
+
     // MARK: Script
 
     func setScript(_ script: String?) {
@@ -218,8 +258,8 @@ final class CameraModel {
 
     /// Following the voice is a bonus. Filming works the same when it isn't available.
     private func prepareListening() async {
-        guard hasScript, listener == nil, LiveListener.isSupported(preferences.locale), await SpeechPermission.request() else { return }
-        listener = LiveListener(locale: preferences.locale) { [weak self] heard in
+        guard hasScript, listener == nil, LiveListener.isSupported(locale), await SpeechPermission.request() else { return }
+        listener = LiveListener(locale: locale) { [weak self] heard in
             Task { @MainActor [weak self] in self?.hear(heard) }
         }
         recorder.listen(with: listener)

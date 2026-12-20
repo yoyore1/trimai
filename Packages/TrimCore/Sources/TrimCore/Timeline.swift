@@ -188,6 +188,8 @@ extension EditState {
             } else if let take = material.take(including: segment.id), let group = material.takeGroup(containing: take),
                       chosenTakes[group.id] != take {
                 status = .otherTake
+            } else if let hook = filmedHook(with: segment.id), hook.id != hooks?.chosen {
+                status = .otherTake
             } else {
                 status = .removed(edits[segment.id]?.reason ?? (segment.kind == .silence ? .pause : nil))
             }

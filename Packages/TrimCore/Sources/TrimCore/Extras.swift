@@ -50,9 +50,12 @@ public struct TextOverlay: Hashable, Codable, Sendable, Identifiable {
     public var size: Size
     public var at: SourcePoint
     public var length: MediaTime
+    /// Where it was dragged to. Nil is the usual spot for its place.
+    public var spot: Spot?
 
     public init(id: TextID = .unique(), text: String, look: Look = .card, place: Place = .top, size: Size = .medium, at: SourcePoint,
-                length: MediaTime = .seconds(3)) {
+                length: MediaTime = .seconds(3), spot: Spot? = nil) {
+        self.spot = spot
         self.id = id
         self.text = text
         self.look = look
@@ -83,8 +86,11 @@ public struct Insert: Hashable, Codable, Sendable, Identifiable {
     public var from: MediaTime
     public var at: SourcePoint
     public var length: MediaTime
+    /// Nil covers the whole picture.
+    public var onTop: OnTop?
 
-    public init(id: InsertID = .unique(), file: File, from: MediaTime = .zero, at: SourcePoint, length: MediaTime) {
+    public init(id: InsertID = .unique(), file: File, from: MediaTime = .zero, at: SourcePoint, length: MediaTime, onTop: OnTop? = nil) {
+        self.onTop = onTop
         self.id = id
         self.file = file
         self.from = from
@@ -133,13 +139,25 @@ extension EditState {
         for text in texts ?? [] {
             try check(text.at, text.length)
             guard !text.text.isEmpty, text.text.count <= TextOverlay.longest else { throw EditError.outOfBounds("text") }
+            if let spot = text.spot, !spot.isValid { throw EditError.outOfBounds("place") }
         }
         for insert in inserts ?? [] {
             try check(insert.at, insert.length)
-            guard insert.from >= .zero else { throw EditError.outOfBounds("clip") }
+            guard insert.from >= .zero, insert.onTop?.isValid ?? true else { throw EditError.outOfBounds("clip") }
             if let whole = insert.file.duration, insert.from + insert.length > whole { throw EditError.outOfBounds("clip") }
         }
         if let speed, !Speed.choices.contains(speed) { throw EditError.outOfBounds("speed") }
+        guard Set((sounds ?? []).map(\.id)).count == (sounds ?? []).count else { throw EditError.invalidProject("A sound was added twice") }
+        for sound in sounds ?? [] {
+            if let at = sound.at {
+                guard let asset = material.asset(at.asset), at.time >= .zero, at.time <= asset.duration else { throw EditError.outOfBounds("place") }
+            }
+            guard let whole = sound.file.duration, sound.from >= .zero, sound.length >= Self.shortestSound, sound.from + sound.length <= whole,
+                  AddedSound.volumes.contains(sound.volume) else { throw EditError.outOfBounds("sound") }
+        }
+        if let framing, !framing.isValid { throw EditError.outOfBounds("framing") }
+        if let light, !light.isValid { throw EditError.outOfBounds("light") }
+        try validateHooks(in: material)
         if let sound, !SoundSettings.volumes.contains(sound.volume) { throw EditError.outOfBounds("volume") }
     }
 }

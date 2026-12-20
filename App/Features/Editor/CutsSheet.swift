@@ -161,8 +161,12 @@ struct MomentSheet: View {
     }
 
     @ViewBuilder private func mainButton(_ moment: MomentReport) -> some View {
-        if case .otherTake = moment.status, let take = editor.material.take(including: id), let group = editor.material.takeGroup(containing: take) {
-            Button("Use this take") { if act([.chooseTake(group: group.id, take: take)], "Switched takes", .cut) { dismiss() } }.buttonStyle(.primary)
+        if case .otherTake = moment.status {
+            let isHook = editor.state.hooks?.filmed.contains { $0.segments.contains(id) } == true
+            Button(isHook ? "Use this hook" : "Use this take") {
+                if act(editor.state.bringingBack(id, in: editor.material), isHook ? "Switched hooks" : "Switched takes", .cut) { dismiss() }
+            }
+            .buttonStyle(.primary)
         } else if moment.isInCut {
             Button(moment.isProtected ? "Unlock and take it out" : "Take it out") {
                 if act(moment.isProtected ? [.unlock(id), .removeRange(id)] : [.removeRange(id)], "Took out a moment", .cut) { dismiss() }

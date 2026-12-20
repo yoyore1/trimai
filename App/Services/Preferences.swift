@@ -27,6 +27,8 @@ final class Preferences {
     var hasCountdown: Bool { didSet { save(hasCountdown, "trim.countdown") } }
     var scriptSize: Double { didSet { save(scriptSize, "trim.scriptSize") } }
     var hasSeenRetakeTip: Bool { didSet { save(hasSeenRetakeTip, "trim.retakeTip") } }
+    /// Nobody needs to be told twice.
+    var hasSeenWordsTip: Bool { didSet { save(hasSeenWordsTip, "trim.wordsTip") } }
     var film: FilmType? { didSet { save(film?.rawValue, "trim.film") } }
 
     private let defaults: UserDefaults
@@ -47,6 +49,7 @@ final class Preferences {
         hasCountdown = flag("trim.countdown", false)
         scriptSize = defaults.object(forKey: "trim.scriptSize") as? Double ?? 22
         hasSeenRetakeTip = flag("trim.retakeTip", false)
+        hasSeenWordsTip = defaults.bool(forKey: "trim.wordsTip")
         film = defaults.string(forKey: "trim.film").flatMap(FilmType.init)
     }
 

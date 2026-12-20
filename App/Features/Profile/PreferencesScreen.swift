@@ -4,7 +4,6 @@ import TrimMedia
 
 struct PreferencesScreen: View {
     @Environment(AppModel.self) private var app
-    @State private var languages: [Locale] = []
     @State private var canRead = true
 
     var body: some View {
@@ -21,8 +20,8 @@ struct PreferencesScreen: View {
             heading("New videos start with")
             Segments(options: [(.relaxed, "Relaxed"), (.natural, "Natural"), (.tight, "Tight")], selection: $preferences.style.pace)
             Text("How much of each pause stays in.").trimType(.small).foregroundStyle(Palette.dim).padding(.top, 7).padding(.bottom, 12)
-            Segments(options: [(.vertical, "Vertical 9:16"), (.original, "As filmed")], selection: $preferences.style.shape)
-                .padding(.bottom, 12)
+            Segments(options: [(.vertical, "9:16"), (.wide, "16:9"), (.portrait, "4:5"), (.square, "1:1"), (.original, "As filmed")], selection: $preferences.style.shape)
+            Text(ShapeSheet.about(preferences.style.shape)).trimType(.small).foregroundStyle(Palette.dim).padding(.top, 7).padding(.bottom, 12)
             ListBox {
                 ToggleRow("Captions", detail: "You can change this for each video", token: Token("captions.bubble.fill"), isOn: $preferences.style.captionsOn)
             }
@@ -50,29 +49,51 @@ struct PreferencesScreen: View {
 
             heading("Language")
             ListBox {
-                HStack {
-                    RowLabel(token: Token("waveform"), title: "What you speak", detail: "Words are read on your iPhone") { EmptyView() }
-                    Picker("What you speak", selection: $preferences.language) {
-                        Text("Same as iPhone").tag(String?.none)
-                        ForEach(languages, id: \.identifier) { Text(name($0)).tag(Optional($0.identifier)) }
-                    }
-                    .tint(Palette.action)
-                }
-                .rowLine()
+                LanguageRow(title: "What you speak", detail: "Words are read on your iPhone", automatic: "Same as iPhone", selection: $preferences.language)
             }
             if !canRead {
                 Notice(text: "Your iPhone can’t read words in this language by itself yet, so Pip can only cut long silences.").padding(.top, 10)
             }
         }
-        .task { languages = await Task.detached { await DeviceListener.languages() }.value }
         .task(id: preferences.language) { canRead = await DeviceListener.canRead(preferences.locale) }
     }
 
     private func heading(_ text: String) -> some View {
         Text(text).trimType(.action).foregroundStyle(Palette.text).padding(.top, 20).padding(.bottom, 10).accessibilityAddTraits(.isHeader)
     }
+}
 
-    private func name(_ locale: Locale) -> String { Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier }
+/// Picks a language the phone can read by itself.
+struct LanguageRow: View {
+    let title: String
+    let detail: String
+    /// What no choice at all is called.
+    let automatic: String
+    @Binding var selection: String?
+    @State private var languages: [Locale] = []
+
+    var body: some View {
+        HStack {
+            RowLabel(token: Token("waveform"), title: title, detail: detail) { EmptyView() }
+            Menu {
+                Picker(title, selection: $selection) {
+                    Text(automatic).tag(String?.none)
+                    ForEach(languages, id: \.identifier) { Text(Self.name($0)).tag(Optional($0.identifier)) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(selection.map { Self.name(Locale(identifier: $0)) } ?? automatic).trimType(.bodyBold, size: 15).lineLimit(2).multilineTextAlignment(.trailing)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Palette.action).frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            }
+            .layoutPriority(1).accessibilityLabel(title).accessibilityValue(selection.map { Self.name(Locale(identifier: $0)) } ?? automatic)
+        }
+        .rowLine()
+        .task { languages = await Task.detached { await DeviceListener.languages() }.value }
+    }
+
+    static func name(_ locale: Locale) -> String { Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier }
 }
 
 // MARK: Storage

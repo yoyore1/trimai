@@ -47,8 +47,6 @@ public enum Pace: String, Codable, Sendable, CaseIterable {
     static let leastWorthCutting = MediaTime.milliseconds(100)
 }
 
-public enum OutputShape: String, Codable, Sendable, CaseIterable { case vertical, original }
-
 public struct SegmentEdit: Hashable, Codable, Sendable {
     public enum Choice: String, Codable, Sendable { case kept, removed }
     public enum Author: String, Codable, Sendable { case creator, automatic }
@@ -63,6 +61,8 @@ public struct SegmentEdit: Hashable, Codable, Sendable {
     public var zoom: Zoom?
     /// A percentage for this moment alone. Nil follows the whole video.
     public var speed: Int?
+    /// Nil follows the whole video.
+    public var light: Light?
 
     public init(choice: Choice? = nil, author: Author? = nil, reason: CutReason? = nil, isProtected: Bool = false) {
         self.choice = choice
@@ -133,6 +133,10 @@ public struct EditState: Hashable, Codable, Sendable {
     public var sound: SoundSettings?
     public var texts: [TextOverlay]?
     public var inserts: [Insert]?
+    public var framing: Framing?
+    public var light: Light?
+    public var sounds: [AddedSound]?
+    public var hooks: HookLines?
 
     public init(order: [TimelineSlot], chosenTakes: [TakeGroupID: SegmentID] = [:], brief: Brief? = nil) {
         self.order = order
@@ -164,6 +168,7 @@ public struct EditState: Hashable, Codable, Sendable {
     /// The rule for what is in the cut. A creator's own decision always wins.
     public func includes(_ segment: SourceSegment, in material: SourceMaterial) -> Bool {
         if let group = material.takeGroup(containing: segment.id), chosenTakes[group.id] != segment.id { return false }
+        if let hook = filmedHook(with: segment.id), hook.id != hooks?.chosen { return false }
         let edit = edits[segment.id]
         if edit?.isProtected == true { return true }
         if let choice = edit?.choice { return choice == .kept }
@@ -193,7 +198,7 @@ public struct EditState: Hashable, Codable, Sendable {
                 range = MediaRange(start: range.start, end: min(range.end, range.start + length))
             }
             let pace = edit?.speed ?? speed ?? 100
-            for piece in range.removing(edit?.holes ?? []) {
+            for piece in range.removing((edit?.holes ?? []) + hidden(segment, in: material)) {
                 let clip = TimelineClip(segmentID: id, assetID: segment.assetID, source: piece, start: cursor, speed: pace == 100 ? nil : pace)
                 clips.append(clip)
                 cursor = clip.end
@@ -208,7 +213,7 @@ public struct EditState: Hashable, Codable, Sendable {
         let before = max(.zero, pause.range.start - quiet.start)
         var (after, isWhole) = (MediaTime.zero, false)
         if let next {
-            let start = (edits[next.id]?.trim ?? next.range).removing(edits[next.id]?.holes ?? []).first?.start ?? next.range.start
+            let start = (edits[next.id]?.trim ?? next.range).removing((edits[next.id]?.holes ?? []) + hidden(next, in: material)).first?.start ?? next.range.start
             // The line that follows may not be the one this pause led to. It brings its own moment of quiet, and any breath.
             if let own = material.pause(before: start, of: next.id), let quiet = own.quiet { after = max(.zero, quiet.end - start) }
             isWhole = next.assetID == pause.assetID && start == pause.range.end
@@ -250,6 +255,7 @@ public struct EditState: Hashable, Codable, Sendable {
             }
             if let zoom = edit.zoom, !zoom.isValid { throw EditError.outOfBounds("zoom") }
             if let speed = edit.speed, !Speed.choices.contains(speed) { throw EditError.outOfBounds("speed") }
+            if let light = edit.light, !light.isValid { throw EditError.outOfBounds("light") }
         }
         try validateExtras(in: material)
         let words = Set(material.segments.flatMap(\.words).map(\.id))

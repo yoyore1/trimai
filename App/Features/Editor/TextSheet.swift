@@ -5,6 +5,8 @@ import TrimMedia
 /// Words on the picture, such as a title or an offer.
 struct TextSheet: View {
     let editor: EditorModel
+    /// Opens on this one.
+    var id: TextID?
     @State private var draft: TextOverlay?
     /// What the preview shows. It follows the draft once typing pauses.
     @State private var settled: TextOverlay?
@@ -17,7 +19,9 @@ struct TextSheet: View {
         SheetPage(title: draft == nil ? "Text" : isNew ? "Add text" : "Edit text") {
             if draft != nil { form } else { list }
         }
-        .onAppear { if editor.state.texts == nil { add() } }
+        .onAppear {
+            if let id, let text = editor.state.texts?.first(where: { $0.id == id }) { open(text) } else if editor.state.texts == nil { add() }
+        }
     }
 
     // MARK: What's there
@@ -65,14 +69,22 @@ struct TextSheet: View {
             draft?.text = String(typed.replacingOccurrences(of: "\n", with: " ").prefix(TextOverlay.longest))
         }
         if let plan = preview {
-            MiniPlayer(plan: plan, loop: start...min(start + max(length, 1), editor.timeline.duration.seconds), height: 230).padding(.bottom, 12)
+            MiniPlayer(plan: plan, loop: start...min(start + max(length, 1), editor.timeline.duration.seconds), height: 230,
+                       touch: draft.map { draft in MiniPlayer.Touch(item: .text(draft.id)) { spot, _ in self.draft?.spot = spot; settled = current } })
+            Text("Drag the words to put them anywhere.").trimType(.small).foregroundStyle(Palette.dim).frame(maxWidth: .infinity).padding(.top, 7).padding(.bottom, 12)
         }
         TextField("Your text", text: text, axis: .vertical).trimType(.body).lineLimit(1...3).focused($isWriting).submitLabel(.done)
             .padding(.horizontal, 16).padding(.vertical, 13).background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
             .accessibilityIdentifier("text-words")
         VStack(spacing: 8) {
             Segments(options: [(.card, "White"), (.accent, "Orange"), (.plain, "No box")], selection: choice(\.look, .card))
-            Segments(options: [(.top, "Top"), (.middle, "Middle"), (.bottom, "Low")], selection: choice(\.place, .top))
+            // Words that were dragged aren't in any of these places, until one is chosen again.
+            Segments(options: [(TextOverlay.Place?.some(.top), "Top"), (.some(.middle), "Middle"), (.some(.bottom), "Low")], selection: Binding {
+                draft?.spot == nil ? draft?.place : nil
+            } set: { place in
+                draft?.spot = nil
+                draft?.place = place ?? .top
+            })
             Segments(options: [(.small, "Small"), (.medium, "Medium"), (.large, "Large")], selection: choice(\.size, .medium))
         }
         .padding(.top, 12)

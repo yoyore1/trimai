@@ -9,7 +9,11 @@ struct TextArtist: Sendable {
     let size: CGSize
     let fontName: String
 
-    func image(for text: TextOverlay) -> CIImage? {
+    /// The text where it goes on the picture.
+    func image(for text: TextOverlay) -> CIImage? { drawing(of: text).map { place($0, text) } }
+
+    /// The text by itself, at the bottom left.
+    func drawing(of text: TextOverlay) -> CIImage? {
         let unit = min(size.width, size.height) / 1080
         var letters: CGFloat = switch text.size {
         case .small: 52
@@ -41,15 +45,22 @@ struct TextArtist: Sendable {
         let area = CGRect(x: box.minX + padding.width, y: box.minY + padding.height, width: page.size.width, height: page.size.height)
         let frame = CTFramesetterCreateFrame(page.setter, CFRange(), CGPath(rect: area, transform: nil), nil)
         for _ in 0..<(text.look == .plain ? 2 : 1) { CTFrameDraw(frame, context) }
-        guard let drawing = context.makeImage() else { return nil }
+        return context.makeImage().map { CIImage(cgImage: $0) }
+    }
 
+    func place(_ drawing: CIImage, _ text: TextOverlay) -> CIImage {
+        let canvas = drawing.extent.size
+        if let spot = text.spot {
+            return drawing.transformed(by: CGAffineTransform(translationX: (size.width * CGFloat(spot.x) / 1000 - canvas.width / 2).rounded(),
+                                                             y: (size.height * CGFloat(1000 - spot.y) / 1000 - canvas.height / 2).rounded()))
+        }
         // Apps cover the top and the lower quarter of a vertical video with their own buttons. The lowest place leaves room for captions.
         let centre: CGFloat = switch text.place {
         case .top: 0.8
         case .middle: 0.5
         case .bottom: size.height > size.width ? 0.38 : 0.3
         }
-        return CIImage(cgImage: drawing).transformed(by: CGAffineTransform(
+        return drawing.transformed(by: CGAffineTransform(
             translationX: ((size.width - canvas.width) / 2).rounded(), y: (size.height * centre - canvas.height / 2).rounded()))
     }
 
@@ -82,12 +93,13 @@ struct TextArtist: Sendable {
 
 public enum Photo {
     /// The photo the right way up and no bigger than a video needs.
-    static func picture(at url: URL) -> CIImage? {
+    static func picture(at url: URL) -> (image: CIImage, isSeeThrough: Bool)? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2400,
               ] as CFDictionary) else { return nil }
-        return CIImage(cgImage: image)
+        let isSeeThrough = ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        return (CIImage(cgImage: image), isSeeThrough)
     }
 
     /// Puts an untouched copy in the app's own storage, once however often it's used.
