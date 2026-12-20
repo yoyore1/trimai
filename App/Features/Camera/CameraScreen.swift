@@ -156,6 +156,7 @@ private struct CameraContent: View {
                 }
                 .buttonStyle(.plain).accessibilityLabel("Next line: \(lines[line + 1])")
             }
+            followSwitch
         }
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
         .background(Color(hex: 0x191619).opacity(hasDarkCard ? 0.94 : 0.72), in: .rect(cornerRadius: 22, style: .continuous))
@@ -164,6 +165,20 @@ private struct CameraContent: View {
             .onEnded { cardOffset = min(max(cardOffset + $0.translation.height, 0), 300) })
         .animation(.trimQuick, value: line)
         .padding(.top, 2)
+    }
+
+    private var followSwitch: some View {
+        let isOn = model.followsVoice
+        return Button { Task { await model.follow(!isOn) } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isOn ? "mic.fill" : "mic.slash.fill").font(.system(size: 13, weight: .semibold))
+                Text("Follow my voice: \(isOn ? "On" : "Off")").trimType(.smallBold).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(isOn ? Palette.ink : .white).padding(.horizontal, 13).frame(minHeight: 30)
+            .background(isOn ? Palette.brightMint : .white.opacity(0.18), in: .capsule).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.press).disabled(model.isBusy)
+        .accessibilityLabel("Follow my voice").accessibilityValue(isOn ? "On" : "Off").accessibilityIdentifier("follow-voice")
     }
 
     private var scriptControls: some View {
@@ -177,7 +192,7 @@ private struct CameraContent: View {
                     Button("Bigger text", systemImage: "textformat.size.larger") { app.preferences.scriptSize = min(app.preferences.scriptSize + 3, 37) }
                     Button("Smaller text", systemImage: "textformat.size.smaller") { app.preferences.scriptSize = max(app.preferences.scriptSize - 3, 16) }
                     Toggle("Darker background", systemImage: "circle.lefthalf.filled", isOn: $hasDarkCard)
-                    Toggle(model.isRehearsing ? "Pause scrolling" : "Pause following", systemImage: "pause", isOn: $model.isScriptPaused)
+                    Toggle(model.isRehearsing && !model.followsVoice ? "Pause scrolling" : "Pause following", systemImage: "pause", isOn: $model.isScriptPaused)
                 } label: {
                     Image(systemName: model.isScriptPaused ? "pause.fill" : "textformat.size").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: 38, height: 38).background(Color(hex: 0x181415).opacity(0.55), in: .circle).frame(minWidth: 44, minHeight: 44)

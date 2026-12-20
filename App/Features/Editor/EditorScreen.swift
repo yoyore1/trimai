@@ -34,6 +34,7 @@ private struct EditorContent: View {
             } else {
                 if editor.panel == nil { prompt.padding(.top, 10) }
                 transport.padding(.horizontal, 15).padding(.top, 6)
+                if editor.showsWholeButton { whole.padding(.horizontal, 21) }
                 Filmstrip(editor: editor).padding(.horizontal, 21).padding(.top, 2)
                 Color.white.opacity(0.09).frame(height: 1).padding(.horizontal, 15).padding(.top, 9)
                 tools.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
@@ -222,6 +223,30 @@ private struct EditorContent: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
+    /// Picks the whole video for what's added next, or puts what's held on all of it. A second tap undoes that.
+    private var whole: some View {
+        let isOn = editor.isOnWhole
+        let isHolding = editor.held != nil || editor.heldSound != nil
+        return HStack(spacing: 10) {
+            Button { editor.toggleWhole() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 15, weight: .semibold))
+                    Text(isOn ? "Unselect all" : "Select whole video").trimType(.smallBold)
+                }
+                .foregroundStyle(isOn ? Palette.ink : .white).padding(.horizontal, 12).frame(minHeight: 32)
+                .background(isOn ? Palette.brightMint : .white.opacity(0.14), in: .capsule).frame(minHeight: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(.press).accessibilityAddTraits(isOn ? .isSelected : []).accessibilityIdentifier("whole-video")
+            if isOn {
+                Text(isHolding ? "On the whole video" : "Now add text, a sound or a photo").trimType(.small).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 0)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        // Captions are always on the whole video.
+        .disabled(editor.held == .captions || editor.isComparing).opacity(editor.held == .captions || editor.isComparing ? 0.35 : 1)
+    }
+
     @ViewBuilder private var tools: some View {
         if let panel = editor.panel, panel.isOpen(over: editor) { EditorPanel(editor: editor, panel: panel) } else if let part = editor.part { PartTools(editor: editor, part: part) } else if editor.held != nil || editor.heldSound != nil {
             HeldTools(editor: editor)
@@ -312,16 +337,13 @@ private struct HeldTools: View {
     let editor: EditorModel
 
     var body: some View {
-        ToolRow(smallest: 56) {
+        ToolRow(smallest: 66) {
             button("Done", "checkmark", colour: Palette.brightMint) { editor.letGo() }
             if editor.heldSound != nil { button("Volume", "speaker.wave.2.fill") { editor.editHeld() } } else if case .text(let id) = editor.held {
                 button("Edit", "pencil") { editor.editHeld() }
                 button("Style", "paintpalette") { editor.panel = .style(id) }
             } else { button("Edit", "slider.horizontal.3") { editor.editHeld() } }
-            if editor.held != .captions {
-                button("Full video", "arrow.left.and.right", colour: editor.isHeldOnWholeVideo ? Palette.brightMint : .white) { editor.fillVideo() }
-                button("Duplicate", "plus.square.on.square") { editor.duplicateHeld() }
-            }
+            if editor.held != .captions { button("Duplicate", "plus.square.on.square") { editor.duplicateHeld() } }
             button("Delete", "trash") { editor.deleteHeld() }
         }
     }

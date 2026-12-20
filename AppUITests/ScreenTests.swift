@@ -22,7 +22,8 @@ final class ScreenTests: XCTestCase {
     }
 
     @MainActor func testScriptAndBrief() {
-        let phone = Phone(self, ["-TrimFresh", "YES", "-TrimSkipIntro", "YES"])
+        // Nobody reads the script out loud here, so it scrolls by itself.
+        let phone = Phone(self, ["-TrimFresh", "YES", "-TrimSkipIntro", "YES", "-trim.followVoice", "NO"])
         phone.tap("create")
         phone.tap(containing: "Teleprompter")
         let script = phone.app.textViews["Script"]

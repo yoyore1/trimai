@@ -7,7 +7,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>TrimAI films your takes. Nothing is recorded until you press record.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>TrimAI records your voice with your takes, and listens while you film so your script can follow you.</string>
+	<string>TrimAI records your voice with your takes, and listens while you film or rehearse so your script can follow you.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>TrimAI saves your finished videos to Photos. It can’t see the rest of your library.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

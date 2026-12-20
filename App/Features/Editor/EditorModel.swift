@@ -190,6 +190,7 @@ final class EditorModel {
         if part != nil, panel == .adjust(nil) { return }
         self.part = part
         guard let part else { return }
+        isWholeSelected = false
         if panel?.isAdjust == true { panel = .adjust(part.segmentID) } else { panel = nil }
         (held, heldSound) = (nil, nil)
     }
@@ -220,8 +221,9 @@ final class EditorModel {
         player.scrub(to: min(range.start.seconds + 0.2, range.end.seconds - 0.05))
     }
 
-    private func range(of item: Added) -> MediaRange? {
-        switch item {
+    private func range(of item: Added, in other: EditState? = nil) -> MediaRange? {
+        let state = other ?? self.state
+        return switch item {
         case .text(let id): state.placedTexts(in: material).first { $0.item.id == id }?.range
         case .insert(let id): state.placedInserts(in: material).first { $0.item.id == id }?.range
         case .sound(let id): state.placedSounds(in: material).first { $0.item.id == id }?.range
@@ -230,6 +232,7 @@ final class EditorModel {
 
     /// The light is judged by the picture, so there it gets the room.
     var showsBars: Bool { panel?.isAdjust != true }
+    var showsWholeButton: Bool { [nil, .text, .sound].contains(panel) }
 
     /// Keeps the panel with whatever is picked up.
     private func settle() {
@@ -307,22 +310,94 @@ final class EditorModel {
         }
     }
 
-    var isHeldOnWholeVideo: Bool {
-        heldItem.flatMap(range).map { $0.start == .zero && $0.end == timeline.duration } ?? false
+    // MARK: The whole video
+
+    /// The creator picked the whole video, so whatever is added next goes on all of it.
+    private(set) var isWholeSelected = false
+    /// Where a sound or clip was before it went on the whole video. Text and photos remember it themselves.
+    @ObservationIgnored private var before: [Added: (at: SourcePoint?, length: MediaTime, from: MediaTime)] = [:]
+
+    /// What the button above the strip shows: for what's held, or else for the video.
+    var isOnWhole: Bool { heldItem.map { isOnWhole($0, in: state) } ?? isWholeSelected }
+
+    private func isOnWhole(_ item: Added, in state: EditState) -> Bool {
+        if case .insert(let id) = item, state.inserts?.first(where: { $0.id == id })?.isWhole == true { return true }
+        return range(of: item, in: state).map { $0.start == .zero && $0.end == timeline.duration } ?? false
     }
 
-    /// Stretches what's held from the first moment to the last.
-    func fillVideo() {
+    func toggleWhole() {
         commit()
-        guard let item = heldItem, let now = range(of: item) else { return }
-        let whole = timeline.duration
-        let operation: EditOperation? = switch item {
-        case .text(let id): state.texts?.first { $0.id == id }.map { .setText($0.throughout()) }
-        case .insert(let id): state.inserts?.first { $0.id == id }.map { .setInsert($0.throughout(whole)) }
-        case .sound(let id): state.sounds?.first { $0.id == id }.map { .setAddedSound($0.throughout(whole)) }
+        guard let item = heldItem else {
+            isWholeSelected.toggle()
+            if isWholeSelected { part = nil }
+            return Feedback.send(.choice)
         }
-        guard let operation, apply([operation], "Put something on the whole video"), !isHeldOnWholeVideo else { return }
-        app.say("It’s shorter than the video, so it stops at \(TimeText.clock((range(of: item) ?? now).end)).")
+        if isOnWhole(item, in: state) {
+            isWholeSelected = false
+            takeOffWhole(item)
+        } else { fillVideo(with: item) }
+    }
+
+    private func fillVideo(with item: Added) {
+        let whole = timeline.duration
+        let operation: EditOperation
+        switch item {
+        case .text(let id):
+            guard let text = state.texts?.first(where: { $0.id == id }) else { return }
+            operation = .setText(text.throughout())
+        case .insert(let id):
+            guard let insert = state.inserts?.first(where: { $0.id == id }) else { return }
+            before[item] = (insert.at, insert.length, insert.from)
+            operation = .setInsert(insert.throughout(whole))
+        case .sound(let id):
+            guard let sound = state.sounds?.first(where: { $0.id == id }) else { return }
+            before[item] = (sound.at, sound.length, sound.from)
+            operation = .setAddedSound(sound.throughout(whole))
+        }
+        if apply([operation], "Put something on the whole video") { sayIfShort(item) }
+    }
+
+    /// Not every sound or clip is long enough.
+    func sayIfShort(_ item: Added) {
+        guard let end = range(of: item)?.end, end < timeline.duration else { return }
+        app.say("It’s shorter than the video, so it stops at \(TimeText.clock(end)).")
+    }
+
+    /// Back to where it was. Without such a place, it stays for a few seconds from where the video is now.
+    private func takeOffWhole(_ item: Added) {
+        let whole = timeline.duration
+        let few = min(MediaTime.seconds(3), whole.halfway(to: .zero))
+        let start = min(player.time, (whole - few).seconds)
+        guard let here = point(at: start) else { return }
+        var tries: [EditOperation] = []
+        switch item {
+        case .text(let id):
+            guard var text = state.texts?.first(where: { $0.id == id }) else { return }
+            text.isWhole = nil
+            tries.append(.setText(text))
+            (text.at, text.length) = (here, few)
+            tries.append(.setText(text))
+        case .insert(let id):
+            guard var insert = state.inserts?.first(where: { $0.id == id }) else { return }
+            insert.isWhole = nil
+            if let old = before[item], let at = old.at { (insert.at, insert.length, insert.from) = (at, old.length, old.from) }
+            tries.append(.setInsert(insert))
+            (insert.at, insert.length) = (here, min(few, insert.file.duration.map { $0 - insert.from } ?? few))
+            tries.append(.setInsert(insert))
+        case .sound(let id):
+            guard var sound = state.sounds?.first(where: { $0.id == id }) else { return }
+            if let old = before[item] {
+                (sound.at, sound.length, sound.from) = old
+                tries.append(.setAddedSound(sound))
+            }
+            (sound.at, sound.length) = (soundPoint(at: start), min(few, sound.file.duration.map { $0 - sound.from } ?? few))
+            tries.append(.setAddedSound(sound))
+        }
+        let fits = tries.first { operation in
+            guard let next = try? state.applying([operation], origin: .creator, material: material) else { return false }
+            return range(of: item, in: next) != nil && !isOnWhole(item, in: next)
+        }
+        if let fits, apply([fits], "Took something off the whole video") { goTo(item) }
     }
 
     func duplicateHeld() {
@@ -376,7 +451,8 @@ final class EditorModel {
         guard let at = player.time > whole - length ? point(at: max(0, whole - length)) : playhead else { return }
         // At the very end there's no picture left to put it on.
         if player.time > whole - 0.2 { player.scrub(to: max(0, whole - 0.5)) }
-        startWriting(TextOverlay(text: "", at: at, length: MediaTime(rounding: length)))
+        let text = TextOverlay(text: "", at: at, length: MediaTime(rounding: length))
+        startWriting(isWholeSelected ? text.throughout() : text)
     }
 
     private func startWriting(_ text: TextOverlay) {
@@ -426,7 +502,11 @@ final class EditorModel {
                 let file = try await load(app.storage.originals)
                 guard let length = file.duration else { return }
                 let sound = AddedSound(title: title, kind: .file, file: file, at: soundPoint(at: start), length: length)
-                if apply([.setAddedSound(sound)], "Added a sound") { hold(.sound(sound.id)) }
+                let isWhole = isWholeSelected
+                if apply([.setAddedSound(isWhole ? sound.throughout(timeline.duration) : sound)], "Added a sound") {
+                    hold(.sound(sound.id))
+                    if isWhole { sayIfShort(.sound(sound.id)) }
+                }
             } catch {
                 let words = switch error as? ImportError {
                 case .copyProtected: "That sound is copy-protected, so it can’t be used."
@@ -636,7 +716,7 @@ final class EditorModel {
         missing = app.missingFootage(in: project)
         parts = state.parts(in: material)
         part = isComparing ? nil : find(part)
-        if isComparing { (held, heldSound, panel) = (nil, nil, nil) }
+        if isComparing { (held, heldSound, panel, isWholeSelected) = (nil, nil, nil, false) }
         if let sound = heldSound, state.sounds?.contains(where: { $0.id == sound }) != true { heldSound = nil }
         switch held {
         case .text(let id): if state.texts?.contains(where: { $0.id == id }) != true { held = nil }

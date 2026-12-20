@@ -42,6 +42,10 @@ struct Filmstrip: View {
                             .shadow(color: .black.opacity(isLifted ? 0.6 : 0), radius: 8, y: 4).zIndex(isLifted ? 1 : 0)
                     }
                     if let part = editor.part, lifting == nil { frame(around: part) }
+                    if editor.isWholeSelected, lifting == nil {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.brightMint, lineWidth: 3)
+                            .background(Palette.brightMint.opacity(0.14), in: .rect(cornerRadius: 8, style: .continuous)).allowsHitTesting(false)
+                    }
                 }
                 .frame(width: width * scale, height: Self.height, alignment: .leading)
                 .animation(.trimQuick, value: lifting?.next)

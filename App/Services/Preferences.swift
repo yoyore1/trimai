@@ -26,6 +26,8 @@ final class Preferences {
     var mirrorsFrontCamera: Bool { didSet { save(mirrorsFrontCamera, "trim.mirror") } }
     var hasCountdown: Bool { didSet { save(hasCountdown, "trim.countdown") } }
     var scriptSize: Double { didSet { save(scriptSize, "trim.scriptSize") } }
+    /// The script moves along with what is said.
+    var followsVoice: Bool { didSet { save(followsVoice, "trim.followVoice") } }
     var hasSeenRetakeTip: Bool { didSet { save(hasSeenRetakeTip, "trim.retakeTip") } }
     /// Nobody needs to be told twice.
     var hasSeenWordsTip: Bool { didSet { save(hasSeenWordsTip, "trim.wordsTip") } }
@@ -37,7 +39,7 @@ final class Preferences {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        func flag(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
+        func flag(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key) }
         name = defaults.string(forKey: "trim.name") ?? ""
         handle = defaults.string(forKey: "trim.handle") ?? ""
         platform = Platform(rawValue: defaults.string(forKey: "trim.platform") ?? "") ?? .tikTok
@@ -50,6 +52,7 @@ final class Preferences {
         mirrorsFrontCamera = flag("trim.mirror", false)
         hasCountdown = flag("trim.countdown", false)
         scriptSize = defaults.object(forKey: "trim.scriptSize") as? Double ?? 22
+        followsVoice = flag("trim.followVoice", true)
         hasSeenRetakeTip = flag("trim.retakeTip", false)
         hasSeenWordsTip = defaults.bool(forKey: "trim.wordsTip")
         film = defaults.string(forKey: "trim.film").flatMap(FilmType.init)
@@ -79,7 +82,7 @@ final class Preferences {
         let new = Preferences(defaults: defaults)
         (name, handle, platform, namesFilesWithHandle) = (new.name, new.handle, new.platform, new.namesFilesWithHandle)
         (hasTouch, hasMotion, appearance, style, language) = (new.hasTouch, new.hasMotion, new.appearance, new.style, new.language)
-        (mirrorsFrontCamera, hasCountdown, scriptSize) = (new.mirrorsFrontCamera, new.hasCountdown, new.scriptSize)
+        (mirrorsFrontCamera, hasCountdown, scriptSize, followsVoice) = (new.mirrorsFrontCamera, new.hasCountdown, new.scriptSize, new.followsVoice)
         (hasSeenRetakeTip, hasSeenWordsTip, film, weeklyGoal) = (new.hasSeenRetakeTip, new.hasSeenWordsTip, new.film, new.weeklyGoal)
     }
 

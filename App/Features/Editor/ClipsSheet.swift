@@ -30,7 +30,8 @@ struct ClipsSheet: View {
     @ViewBuilder private var list: some View {
         let placed = editor.state.placedInserts(in: editor.material)
         let hidden = (editor.state.inserts ?? []).filter { insert in !placed.contains { $0.item.id == insert.id } }
-        SheetCopy("Show your product or anything else while your voice carries on. It goes in where you are in the video, at \(TimeText.clock(editor.player.time)).")
+        SheetCopy("Show your product or anything else while your voice carries on. " + (editor.isWholeSelected ? "It goes on the whole video."
+                : "It goes in where you are in the video, at \(TimeText.clock(editor.player.time))."))
         if let problem { Notice(text: problem).padding(.bottom, 12) }
         if !placed.isEmpty || !hidden.isEmpty {
             ListBox {
@@ -62,7 +63,8 @@ struct ClipsSheet: View {
                 let file = try await editor.app.keepInsert(item)
                 guard let at else { return }
                 let longest = min(file.duration?.seconds ?? 120, editor.timeline.duration.seconds)
-                let insert = Insert(file: file, at: at, length: MediaTime(rounding: min(3, longest)))
+                let few = Insert(file: file, at: at, length: MediaTime(rounding: min(3, longest)))
+                let insert = editor.isWholeSelected ? few.throughout(editor.timeline.duration) : few
                 // It's part of the project from here on, so its copy is kept even if the app closes now.
                 if editor.apply([.setInsert(insert)], file.duration == nil ? "Added a photo" : "Added a clip") { open(insert) }
             } catch { problem = AppModel.words(for: error).replacingOccurrences(of: "video", with: "file") }

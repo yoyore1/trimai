@@ -32,6 +32,8 @@ final class CameraModel {
     private(set) var follower: ScriptFollower
     /// True only while the phone is really listening for the script.
     private(set) var isFollowing = false
+    /// Why the script can't follow the voice here. Nil while nothing stands in the way.
+    private var cantFollow: String?
     private(set) var position = AVCaptureDevice.Position.front
     var isScriptPaused = false
     var isReviewing = false
@@ -41,6 +43,8 @@ final class CameraModel {
         Task { @MainActor [weak self] in await self?.handle(event) }
     }
     @ObservationIgnored private var listener: LiveListener?
+    /// Only for rehearsing. While filming, the camera passes its own sound on.
+    @ObservationIgnored private lazy var microphone = Microphone()
     @ObservationIgnored private var waiting: Task<Void, Never>?
     private let preferences: Preferences
     private let locale: Locale
@@ -64,7 +68,7 @@ final class CameraModel {
 
     // MARK: The camera
 
-    /// Asks for the camera and microphone only now, when the creator opened them. A rehearsal needs neither.
+    /// Asks for the camera and microphone only now, when the creator opened them. A rehearsal never needs the camera.
     func open() async {
         guard !isRehearsing else { return phase = .ready }
         phase = .starting
@@ -85,8 +89,9 @@ final class CameraModel {
 
     func close() {
         waiting?.cancel()
+        if isRehearsing, isFollowing { microphone.stop() }
         stopListening()
-        if !isRehearsing { recorder.close() }
+        if isRehearsing { phase = .ready } else { recorder.close() }
         CutPlayer.isMicrophoneInUse = false
         Feedback.isSilenced = false
     }
@@ -144,8 +149,16 @@ final class CameraModel {
         (marks, isScriptPaused) = ([], false)
         if hasScript { follower.move(toLine: 0) }
         if isRehearsing {
-            phase = .filming(since: Date())
-            return scroll()
+            phase = .busy
+            Task {
+                await followRehearsal()
+                // It may have been closed while iOS asked for the microphone.
+                guard phase == .busy else { return }
+                phase = .filming(since: Date())
+                notice = cantFollow
+                if !isFollowing { scroll() }
+            }
+            return
         }
         phase = .busy
         #if DEBUG
@@ -158,7 +171,7 @@ final class CameraModel {
                 let name = "take-\(Int(Date().timeIntervalSince1970))"
                 try await recorder.startRecording(to: storage.recordings.appending(path: "\(name).mov"))
                 phase = .filming(since: Date())
-                if let listener {
+                if let listener, preferences.followsVoice {
                     listener.start()
                     isFollowing = true
                 }
@@ -253,16 +266,72 @@ final class CameraModel {
     func step(_ change: Int) {
         guard follower.lines.indices.contains(follower.currentLine + change) else { return }
         follower.move(toLine: follower.currentLine + change)
-        if isRehearsing, isFilming { scroll() }
+        if isRehearsing, isFilming, !isFollowing { scroll() }
     }
 
     /// Following the voice is a bonus. Filming works the same when it isn't available.
     private func prepareListening() async {
-        guard hasScript, listener == nil, LiveListener.isSupported(locale), await SpeechPermission.request() else { return }
-        listener = LiveListener(locale: locale) { [weak self] heard in
-            Task { @MainActor [weak self] in self?.hear(heard) }
+        guard hasScript, preferences.followsVoice else { return }
+        if listener == nil {
+            guard LiveListener.isSupported(locale) else { return cantFollow = "Your iPhone can’t follow this language. Use the arrows to move your script." }
+            guard await SpeechPermission.request() else { return cantFollow = "To follow your voice, allow speech recognition for TrimAI in Settings." }
+            listener = LiveListener(locale: locale) { [weak self] heard in
+                Task { @MainActor [weak self] in self?.hear(heard) }
+            }
         }
-        recorder.listen(with: listener)
+        cantFollow = nil
+        if !isRehearsing { recorder.listen(with: listener) }
+    }
+
+    /// What the switch on the script shows.
+    var followsVoice: Bool { preferences.followsVoice && cantFollow == nil }
+
+    /// Works before filming and in the middle of a take. Without it, the arrows move the script, and a rehearsal scrolls by itself.
+    func follow(_ isOn: Bool) async {
+        preferences.followsVoice = isOn
+        notice = nil
+        guard isOn else {
+            if isFollowing {
+                if isRehearsing {
+                    microphone.stop()
+                    CutPlayer.isMicrophoneInUse = false
+                }
+                listener?.stop()
+                isFollowing = false
+            }
+            if isRehearsing, isFilming { scroll() }
+            return
+        }
+        cantFollow = nil
+        if isRehearsing {
+            guard isFilming else { return }
+            waiting?.cancel()
+            await followRehearsal()
+            if isFilming, !isFollowing { scroll() }
+        } else {
+            await prepareListening()
+            if isFilming, !isFollowing, let listener {
+                listener.start()
+                isFollowing = true
+            }
+        }
+        notice = cantFollow
+    }
+
+    /// Listens with the camera off. Nothing is recorded.
+    private func followRehearsal() async {
+        guard hasScript, preferences.followsVoice, !isFollowing else { return }
+        guard await AVCaptureDevice.requestAccess(for: .audio) else { return cantFollow = "To follow your voice, allow the microphone for TrimAI in Settings." }
+        await prepareListening()
+        guard isRehearsing, isFilming || phase == .busy, preferences.followsVoice, let listener else { return }
+        do {
+            CutPlayer.isMicrophoneInUse = true
+            try microphone.start(listener)
+            isFollowing = true
+        } catch {
+            CutPlayer.isMicrophoneInUse = false
+            cantFollow = "The microphone isn’t available right now, so the script scrolls by itself."
+        }
     }
 
     private func stopListening() {
@@ -274,11 +343,17 @@ final class CameraModel {
     private func hear(_ text: String) {
         guard isFilming, !isScriptPaused else { return }
         follower.hear(text)
+        guard isRehearsing, follower.isAtEnd else { return }
+        waiting?.cancel()
+        waiting = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled, isFilming { endRehearsal() }
+        }
     }
 
     // MARK: Rehearsing
 
-    /// A rehearsal can't hear anything, so the script moves at an easy reading pace.
+    /// When nobody is listening, the script moves at an easy reading pace.
     private func scroll() {
         waiting?.cancel()
         guard hasScript else { return }
@@ -296,6 +371,12 @@ final class CameraModel {
 
     private func endRehearsal() {
         waiting?.cancel()
+        if isFollowing {
+            microphone.stop()
+            listener?.stop()
+            isFollowing = false
+            CutPlayer.isMicrophoneInUse = false
+        }
         phase = .ready
         isReviewing = true
     }

@@ -267,7 +267,7 @@ final class Dictation {
     private(set) var text = ""
     private(set) var isListening = false
     private(set) var problem: String?
-    @ObservationIgnored private let engine = AVAudioEngine()
+    @ObservationIgnored private let microphone = Microphone()
     @ObservationIgnored private var listener: LiveListener?
 
     func toggle(_ locale: Locale) async {
@@ -283,27 +283,15 @@ final class Dictation {
             return
         }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
-            try session.setActive(true)
-            let input = engine.inputNode
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { throw CocoaError(.featureUnsupported) }
-            input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in listener.append(buffer) }
-            engine.prepare()
-            try engine.start()
-            listener.start()
+            try microphone.start(listener)
             (self.listener, isListening) = (listener, true)
         } catch { problem = "The microphone isn’t available right now." }
     }
 
     func stop() {
         guard isListening else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        microphone.stop()
         listener?.stop()
         (listener, isListening) = (nil, false)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
