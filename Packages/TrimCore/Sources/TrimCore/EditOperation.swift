@@ -16,6 +16,8 @@ public enum EditOperation: Hashable, Sendable {
     case setCaptions(Bool)
     case setCaptionStyle(CaptionStyle)
     case setCaptionPlacement(CaptionPlacement)
+    /// Where the creator put them, and their size in percent. Nil is the usual.
+    case setCaptionSpot(Spot?, scale: Int?)
     /// Divides a moment in two, so each half can be cut, moved or zoomed by itself.
     case split(SegmentID, at: MediaTime)
     /// Nil follows the speed of the whole video.
@@ -177,7 +179,8 @@ extension EditState {
             shape = new
         case .setCaptions(let isOn): captions.isOn = isOn
         case .setCaptionStyle(let style): captions.style = style
-        case .setCaptionPlacement(let placement): captions.placement = placement
+        case .setCaptionPlacement(let placement): (captions.placement, captions.spot) = (placement, nil)
+        case .setCaptionSpot(let spot, let scale): (captions.spot, captions.scale) = (spot, scale == 100 ? nil : scale)
 
         case .split: preconditionFailure("A split changes the footage list, so applying(_:) handles it")
 
@@ -228,6 +231,7 @@ extension EditState {
         case .setText(var text):
             guard origin == .creator else { throw EditError.manualOnly("setText") }
             text.text = text.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.scale == 100 { text.scale = nil }
             texts = (texts ?? []).filter { $0.id != text.id } + [text]
 
         case .removeText(let id):

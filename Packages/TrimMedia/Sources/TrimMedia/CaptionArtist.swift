@@ -9,26 +9,45 @@ public struct CaptionArtist: Sendable {
 
     let style: CaptionStyle
     let placement: CaptionPlacement
+    /// Where they were dragged to, and what they were pinched to.
+    let spot: Spot?
+    let scale: CGFloat
     let size: CGSize
     let fontName: String
+
+    init(_ plan: RenderPlan, size: CGSize, fontName: String) {
+        (style, placement, spot, scale) = (plan.captionStyle, plan.captionPlacement, plan.captionSpot, CGFloat(plan.captionScale ?? 100) / 100)
+        (self.size, self.fontName) = (size, fontName)
+    }
 
     /// The caption placed on a transparent frame of the video's size.
     func image(for line: CaptionLine, activeWord: Int?) -> CIImage? {
         // Measured against the short side so vertical and wide videos get the same readable size.
-        let unit = min(size.width, size.height) / 1080
-        let limit = size.width * 0.84
+        let unit = min(size.width, size.height) / 1080 * scale
+        let limit = size.width * (scale > 1 ? 0.92 : 0.84)
         let letters: CGFloat = switch style {
         case .classic, .box, .highlight, .marker: 64
         case .bold: 88
         case .word: 124
         }
-        var text = typeset(line, activeWord: activeWord, fontSize: letters * unit)
-        if text.width > limit { text = typeset(line, activeWord: activeWord, fontSize: letters * unit * limit / text.width) }
+        // Bigger captions go on to another row. A row that's still too wide gets smaller letters.
+        let rows = scale > 1 ? rows(line, fontSize: letters * unit, limit: limit) : [line.words.indices]
+        func set(_ fontSize: CGFloat, outline: CGFloat? = nil) -> [Typeset] {
+            rows.map { typeset(line, $0, activeWord: activeWord, fontSize: fontSize, outline: outline) }
+        }
+        var texts = set(letters * unit)
+        var width = texts.map(\.width).max() ?? 0
+        if width > limit {
+            texts = set(letters * unit * limit / width)
+            width = texts.map(\.width).max() ?? 0
+        }
+        guard let one = texts.first else { return nil }
+        let height = one.ascent + one.descent
 
         let padding = CGSize(width: 30 * unit, height: 18 * unit)
         let margin = 24 * unit
-        let box = CGRect(x: margin, y: margin, width: text.width + 2 * padding.width,
-                         height: text.ascent + text.descent + 2 * padding.height)
+        let box = CGRect(x: margin, y: margin, width: width + 2 * padding.width,
+                         height: height * CGFloat(texts.count) + 2 * padding.height)
         let canvas = CGSize(width: ceil(box.maxX + margin), height: ceil(box.maxY + margin))
         guard let context = CGContext(data: nil, width: Int(canvas.width), height: Int(canvas.height), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -40,25 +59,32 @@ public struct CaptionArtist: Sendable {
         } else {
             context.setShadow(offset: CGSize(width: 0, height: -3 * unit), blur: 14 * unit, color: Self.ink.copy(alpha: 0.9)!)
         }
-        let place = CGPoint(x: box.minX + padding.width, y: box.minY + padding.height + text.descent)
+        let places = texts.enumerated().map { row, text in
+            CGPoint(x: box.minX + padding.width + (width - text.width) / 2, y: box.minY + padding.height + height * CGFloat(texts.count - 1 - row) + text.descent)
+        }
         if style == .bold || style == .word {
             // An outline keeps big letters readable over anything.
             context.saveGState()
             context.setLineJoin(.round)
-            context.textPosition = place
-            CTLineDraw(typeset(line, activeWord: activeWord, fontSize: text.fontSize, outline: 16).line, context)
+            for (text, place) in zip(set(one.fontSize, outline: 16), places) {
+                context.textPosition = place
+                CTLineDraw(text.line, context)
+            }
             context.restoreGState()
         }
         // Drawing twice deepens the shadow enough to read over a white wall.
         for _ in 0..<(style == .box ? 1 : 2) {
-            context.textPosition = place
-            CTLineDraw(text.line, context)
+            for (text, place) in zip(texts, places) {
+                context.textPosition = place
+                CTLineDraw(text.line, context)
+            }
         }
-        if let marked = text.marked {
+        for (text, place) in zip(texts, places) {
+            guard let marked = text.marked else { continue }
             context.saveGState()
             context.setShadow(offset: .zero, blur: 0, color: nil)
             context.setFillColor(Self.apricot)
-            let mark = CGRect(x: place.x + marked.lowerBound, y: box.minY + padding.height, width: marked.upperBound - marked.lowerBound, height: text.ascent + text.descent)
+            let mark = CGRect(x: place.x + marked.lowerBound, y: place.y - text.descent, width: marked.upperBound - marked.lowerBound, height: height)
             context.addPath(CGPath(roundedRect: mark.insetBy(dx: -12 * unit, dy: -5 * unit), cornerWidth: 14 * unit, cornerHeight: 14 * unit, transform: nil))
             context.fillPath()
             // The word on the marker is dark, so it needs no shadow.
@@ -68,6 +94,10 @@ public struct CaptionArtist: Sendable {
         }
         guard let drawing = context.makeImage() else { return nil }
 
+        if let spot {
+            return CIImage(cgImage: drawing).transformed(by: CGAffineTransform(translationX: (size.width * CGFloat(spot.x) / 1000 - canvas.width / 2).rounded(),
+                                                                               y: (size.height * CGFloat(1000 - spot.y) / 1000 - canvas.height / 2).rounded()))
+        }
         // Apps cover the top and the lower quarter of a vertical video with their own buttons.
         let centre: CGFloat = switch placement {
         case .top: 0.84
@@ -107,13 +137,31 @@ public struct CaptionArtist: Sendable {
         let marked: ClosedRange<CGFloat>?
     }
 
+    /// As many words on each row as fit, with the rows about as long as each other.
+    private func rows(_ line: CaptionLine, fontSize: CGFloat, limit: CGFloat) -> [Range<Int>] {
+        func width(_ words: Range<Int>) -> CGFloat { typeset(line, words, activeWord: nil, fontSize: fontSize).width }
+        func fill(_ widest: CGFloat) -> [Range<Int>] {
+            var (rows, start): ([Range<Int>], Int) = ([], line.words.startIndex)
+            for index in line.words.indices where index > start && width(start..<index + 1) > widest {
+                rows.append(start..<index)
+                start = index
+            }
+            return rows + [start..<line.words.endIndex]
+        }
+        let fewest = fill(limit)
+        guard fewest.count > 1 else { return fewest }
+        // The narrowest way to keep to that many rows leaves no word alone on the last one.
+        return stride(from: limit * 0.4, to: limit, by: limit * 0.05).lazy.map(fill).first { $0.count == fewest.count } ?? fewest
+    }
+
     /// `outline` is a percentage of the letter size, as Core Text wants it.
-    private func typeset(_ line: CaptionLine, activeWord: Int?, fontSize: CGFloat, outline: CGFloat? = nil) -> Typeset {
+    private func typeset(_ line: CaptionLine, _ words: Range<Int>, activeWord: Int?, fontSize: CGFloat, outline: CGFloat? = nil) -> Typeset {
         let font = CTFontCreateWithName(fontName as CFString, fontSize, nil)
         let text = NSMutableAttributedString()
         var active: NSRange?
-        for (index, word) in line.words.enumerated() {
-            if index > 0 { text.append(NSAttributedString(string: " ", attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font,
+        for index in words {
+            let word = line.words[index]
+            if index > words.lowerBound { text.append(NSAttributedString(string: " ", attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font,
                                                                                     NSAttributedString.Key(kCTKernAttributeName as String): -0.02 * fontSize])) }
             let shown = shown(word)
             if index == activeWord { active = NSRange(location: text.length, length: (shown as NSString).length) }

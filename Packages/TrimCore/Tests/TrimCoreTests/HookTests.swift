@@ -272,6 +272,27 @@ extension ProjectDocument {
         try project.validate()
     }
 
+    @Test func wordsKeepTheirPlaceAndSize() throws {
+        var project = try chat()
+        // Nothing new is written until it's used, so older projects keep their fingerprints.
+        let plain = String(decoding: try JSONEncoder().encode(project.state), as: UTF8.self)
+        #expect(!plain.contains("spot") && !plain.contains("scale"))
+        try project.apply([.setCaptions(true), .setCaptionSpot(Spot(x: 300, y: 200), scale: 180)], summary: "Moved")
+        #expect(project.state.captions.spot == Spot(x: 300, y: 200) && project.state.captions.scale == 180)
+        #expect(project.state.style.captionScale == 180)
+        // Choosing a usual place again keeps the size.
+        try project.apply([.setCaptionPlacement(.top)], summary: "Top")
+        #expect(project.state.captions.spot == nil && project.state.captions.scale == 180)
+        try project.apply([.setCaptionSpot(nil, scale: 100)], summary: "Usual")
+        #expect(project.state.captions.scale == nil)
+        #expect(throws: EditError.self) { try project.apply([.setCaptionSpot(nil, scale: 900)], summary: "Huge") }
+        let at = SourcePoint(asset: "c", time: .milliseconds(100))
+        #expect(throws: EditError.self) { try project.apply([.setText(TextOverlay(text: "Hi", at: at, scale: 5))], summary: "Tiny") }
+        try project.apply([.setText(TextOverlay(id: "t", text: "Hi", at: at, scale: 250))], summary: "Big")
+        #expect(project.state.texts?.first?.scale == 250)
+        try project.validate()
+    }
+
     @Test func savedFilesRememberTheirQuality() throws {
         var project = try chat()
         let revision = project.version.currentRevisionID

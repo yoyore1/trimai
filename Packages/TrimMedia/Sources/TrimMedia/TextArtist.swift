@@ -10,11 +10,17 @@ struct TextArtist: Sendable {
     let fontName: String
 
     /// The text where it goes on the picture.
-    func image(for text: TextOverlay) -> CIImage? { drawing(of: text).map { place($0, text) } }
+    func image(for text: TextOverlay) -> CIImage? { drawing(of: text).map { place($0.image, text) } }
+
+    struct Drawing {
+        let image: CIImage
+        /// The size it really has, in percent. Text stops growing when it's as wide as the video.
+        let scale: Int
+    }
 
     /// The text by itself, at the bottom left.
-    func drawing(of text: TextOverlay) -> CIImage? {
-        let unit = min(size.width, size.height) / 1080
+    func drawing(of text: TextOverlay) -> Drawing? {
+        var unit = min(size.width, size.height) / 1080
         var letters: CGFloat = switch text.size {
         case .small: 52
         case .medium: 74
@@ -27,6 +33,14 @@ struct TextArtist: Sendable {
         while letters > 24, page.size.height > tallest || page.isBroken {
             letters *= 0.9
             page = layout(text, letters * unit, widest)
+        }
+
+        // Pinching makes everything bigger together, so the lines break in the same places.
+        let room = min(size.width * 0.98 / (page.size.width + 68 * unit), size.height * 0.9 / (page.size.height + 44 * unit))
+        let scale = min(CGFloat(text.scale ?? 100) / 100, max(1, room))
+        if scale != 1 {
+            unit *= scale
+            page = layout(text, letters * unit, widest * scale)
         }
 
         let padding = CGSize(width: 34 * unit, height: 22 * unit)
@@ -45,7 +59,7 @@ struct TextArtist: Sendable {
         let area = CGRect(x: box.minX + padding.width, y: box.minY + padding.height, width: page.size.width, height: page.size.height)
         let frame = CTFramesetterCreateFrame(page.setter, CFRange(), CGPath(rect: area, transform: nil), nil)
         for _ in 0..<(text.look == .plain ? 2 : 1) { CTFrameDraw(frame, context) }
-        return context.makeImage().map { CIImage(cgImage: $0) }
+        return context.makeImage().map { Drawing(image: CIImage(cgImage: $0), scale: Int((scale * 100).rounded())) }
     }
 
     func place(_ drawing: CIImage, _ text: TextOverlay) -> CIImage {

@@ -38,7 +38,7 @@ final class FramePainter: @unchecked Sendable {
     private var plan: RenderPlan
     private var artist: CaptionArtist
     private var drawn: [CaptionKey: CIImage] = [:]
-    private var written: [TextKey: CIImage] = [:]
+    private var written: [TextKey: TextArtist.Drawing] = [:]
 
     private struct CaptionKey: Hashable {
         let line: Int
@@ -49,20 +49,22 @@ final class FramePainter: @unchecked Sendable {
         let text: String
         let look: TextOverlay.Look
         let size: TextOverlay.Size
+        let scale: Int?
     }
 
     init(plan: RenderPlan, pieces: [Piece], photos: [Photo], layers: [InsertID: Layer], size: CGSize, font: String) {
         (self.plan, self.pieces, self.photos, self.layers, self.size, self.font) = (plan, pieces, photos, layers, size, font)
         writer = TextArtist(size: size, fontName: font)
-        artist = CaptionArtist(style: plan.captionStyle, placement: plan.captionPlacement, size: size, fontName: font)
+        artist = CaptionArtist(plan, size: size, fontName: font)
     }
 
     /// Changes the look of every frame from now on. False when that takes more than a new coat of paint.
     func show(_ new: RenderPlan) -> Bool {
         lock.withLock {
             guard plan.hasSameFootage(as: new) else { return false }
-            if new.captions != plan.captions || new.captionStyle != plan.captionStyle || new.captionPlacement != plan.captionPlacement {
-                artist = CaptionArtist(style: new.captionStyle, placement: new.captionPlacement, size: size, fontName: font)
+            if new.captions != plan.captions || new.captionStyle != plan.captionStyle || new.captionPlacement != plan.captionPlacement
+                || new.captionSpot != plan.captionSpot || new.captionScale != plan.captionScale {
+                artist = CaptionArtist(new, size: size, fontName: font)
                 drawn = [:]
             }
             plan = new
@@ -93,7 +95,7 @@ final class FramePainter: @unchecked Sendable {
             }
             for text in plan.texts where text.range.contains(now) {
                 guard let words = words(of: text.item) else { continue }
-                image = Self.faded(writer.place(words, text.item), text.range, at: now, in: plan).composited(over: image).cropped(to: frame)
+                image = Self.faded(writer.place(words.image, text.item), text.range, at: now, in: plan).composited(over: image).cropped(to: frame)
             }
             if let caption = caption(at: now, in: plan) { image = caption.composited(over: image).cropped(to: frame) }
         }
@@ -203,12 +205,13 @@ final class FramePainter: @unchecked Sendable {
             CGRect(x: box.minX / size.width, y: 1 - box.maxY / size.height, width: box.width / size.width, height: box.height / size.height)
         }
         let pictures = plan.overlays.filter { $0.range.contains(time) }.compactMap { overlay in
-            layers[overlay.id].map { OnPicture(item: .insert(overlay.id), box: share(box(of: overlay.place, $0))) }
+            layers[overlay.id].map { OnPicture(item: .insert(overlay.id), box: share(box(of: overlay.place, $0)), size: overlay.place.width) }
         }
         let texts = plan.texts.filter { $0.range.contains(time) }.compactMap { text in
-            words(of: text.item).map { OnPicture(item: .text(text.item.id), box: share(writer.place($0, text.item).extent)) }
+            words(of: text.item).map { OnPicture(item: .text(text.item.id), box: share(writer.place($0.image, text.item).extent), size: $0.scale) }
         }
-        return pictures + texts
+        let captions = caption(at: time, in: plan).map { [OnPicture(item: .captions, box: share($0.extent), size: plan.captionScale ?? 100)] } ?? []
+        return pictures + texts + captions
     }
 
     /// Something that starts with the video, or lasts to its end, is simply there.
@@ -219,13 +222,15 @@ final class FramePainter: @unchecked Sendable {
         return share == 1 ? image : image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: share)])
     }
 
-    private func words(of text: TextOverlay) -> CIImage? {
-        let key = TextKey(text: text.text, look: text.look, size: text.size)
+    private func words(of text: TextOverlay) -> TextArtist.Drawing? {
+        let key = TextKey(text: text.text, look: text.look, size: text.size, scale: text.scale)
         return lock.withLock {
             if let ready = written[key] { return ready }
-            let image = writer.drawing(of: text)
-            written[key] = image
-            return image
+            // A pinch goes through a lot of sizes.
+            if written.count > 30 { written = [:] }
+            let drawing = writer.drawing(of: text)
+            written[key] = drawing
+            return drawing
         }
     }
 
@@ -243,7 +248,10 @@ final class FramePainter: @unchecked Sendable {
 
 /// Something that can be picked up on the picture.
 public struct OnPicture: Hashable, Sendable {
-    public enum Item: Hashable, Sendable { case text(TextID), insert(InsertID) }
+    /// Captions are one thing: moving the line on screen moves them all.
+    public enum Item: Hashable, Sendable { case text(TextID), insert(InsertID), captions }
     public let item: Item
     public let box: CGRect
+    /// For words, the percentage of their usual size. For pictures, the width in thousandths of the video.
+    public let size: Int
 }

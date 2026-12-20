@@ -70,8 +70,12 @@ struct TextSheet: View {
         }
         if let plan = preview {
             MiniPlayer(plan: plan, loop: start...min(start + max(length, 1), editor.timeline.duration.seconds), height: 230,
-                       touch: draft.map { draft in MiniPlayer.Touch(item: .text(draft.id)) { spot, _ in self.draft?.spot = spot; settled = current } })
-            Text("Drag the words to put them anywhere.").trimType(.small).foregroundStyle(Palette.dim).frame(maxWidth: .infinity).padding(.top, 7).padding(.bottom, 12)
+                       touch: draft.map { draft in MiniPlayer.Touch(item: .text(draft.id)) { spot, size in
+                           self.draft?.spot = spot
+                           if let size { self.draft?.scale = size }
+                           settled = current
+                       } })
+            Text("Drag the words to move them. Pinch them, or pull the corner, to change the size.").trimType(.small).foregroundStyle(Palette.dim).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 7).padding(.bottom, 12)
         }
         TextField("Your text", text: text, axis: .vertical).trimType(.body).lineLimit(1...3).focused($isWriting).submitLabel(.done)
             .padding(.horizontal, 16).padding(.vertical, 13).background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
@@ -85,7 +89,12 @@ struct TextSheet: View {
                 draft?.spot = nil
                 draft?.place = place ?? .top
             })
-            Segments(options: [(.small, "Small"), (.medium, "Medium"), (.large, "Large")], selection: choice(\.size, .medium))
+            Segments(options: [(TextOverlay.Size?.some(.small), "Small"), (.some(.medium), "Medium"), (.some(.large), "Large")], selection: Binding {
+                draft?.scale ?? 100 == 100 ? draft?.size : nil
+            } set: { size in
+                draft?.scale = nil
+                draft?.size = size ?? .medium
+            })
         }
         .padding(.top, 12)
         if longest > 1 {

@@ -42,6 +42,8 @@ public struct TextOverlay: Hashable, Codable, Sendable, Identifiable {
     public enum Place: String, Codable, Sendable, CaseIterable { case top, middle, bottom }
     public enum Size: String, Codable, Sendable, CaseIterable { case small, medium, large }
     public static let longest = 90
+    /// How far words can be pinched, in percent of their usual size.
+    public static let scales = 40...300
 
     public let id: TextID
     public var text: String
@@ -52,10 +54,13 @@ public struct TextOverlay: Hashable, Codable, Sendable, Identifiable {
     public var length: MediaTime
     /// Where it was dragged to. Nil is the usual spot for its place.
     public var spot: Spot?
+    /// What it was pinched to, in percent of its size. Nil is 100.
+    public var scale: Int?
 
     public init(id: TextID = .unique(), text: String, look: Look = .card, place: Place = .top, size: Size = .medium, at: SourcePoint,
-                length: MediaTime = .seconds(3), spot: Spot? = nil) {
+                length: MediaTime = .seconds(3), spot: Spot? = nil, scale: Int? = nil) {
         self.spot = spot
+        self.scale = scale
         self.id = id
         self.text = text
         self.look = look
@@ -140,6 +145,7 @@ extension EditState {
             try check(text.at, text.length)
             guard !text.text.isEmpty, text.text.count <= TextOverlay.longest else { throw EditError.outOfBounds("text") }
             if let spot = text.spot, !spot.isValid { throw EditError.outOfBounds("place") }
+            if let scale = text.scale, !TextOverlay.scales.contains(scale) { throw EditError.outOfBounds("size") }
         }
         for insert in inserts ?? [] {
             try check(insert.at, insert.length)

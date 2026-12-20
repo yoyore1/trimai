@@ -45,6 +45,8 @@ public struct RenderPlan: Hashable, Sendable {
     public let captions: [CaptionLine]
     public let captionStyle: CaptionStyle
     public let captionPlacement: CaptionPlacement
+    public private(set) var captionSpot: Spot?
+    public private(set) var captionScale: Int?
     public let shape: OutputShape
     public let texts: [Placed<TextOverlay>]
     /// In order, and never two at once.
@@ -91,6 +93,7 @@ public struct RenderPlan: Hashable, Sendable {
                   captionPlacement: state.captions.placement, shape: state.shape, texts: state.placedTexts(in: material),
                   cutaways: Self.cutaways(inserted, order: (state.inserts ?? []).filter { $0.onTop == nil }, inserts), overlays: overlays,
                   sound: state.sound ?? .asFilmed, sounds: sounds, framing: state.framing ?? Framing())
+        (captionSpot, captionScale) = (state.captions.spot, state.captions.scale)
         let first = timeline.clips.lazy.compactMap { material.asset($0.assetID) }.first { $0.origin != .pickup }
         lead = first.map(originals)
     }

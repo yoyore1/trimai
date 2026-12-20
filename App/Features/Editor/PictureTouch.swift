@@ -2,7 +2,7 @@ import SwiftUI
 import TrimCore
 import TrimMedia
 
-/// Lets a finger pick up what was put on the picture: drag to move, pinch to size. A tap anywhere else is passed on.
+/// Lets a finger pick up what's on the picture: drag to move, pinch or pull the corner to size. A tap anywhere else is passed on.
 struct PictureTouch: View {
     let player: CutPlayer
     @Binding var held: OnPicture.Item?
@@ -11,10 +11,25 @@ struct PictureTouch: View {
     /// Where TikTok puts its own buttons. Only a video in TikTok's shape has them.
     let showsGuides: Bool
     var tap: () -> Void = {}
-    /// The new middle, the new width in thousandths, and whether the finger has lifted.
+    /// The new middle, the new size when that changed, and whether the finger has lifted.
     let change: (OnPicture.Item, Spot, Int?, Bool) -> Void
 
-    private struct Grab { let item: OnPicture.Item; let box: CGRect }
+    /// `reach` is how far from the middle the finger took hold of the corner. Nil when it's moving the whole thing.
+    private struct Grab {
+        let item: OnPicture.Item, box: CGRect, size: Int
+        var reach: CGFloat?
+
+        init(_ found: OnPicture, reach: CGFloat? = nil) { (item, box, size, self.reach) = (found.item, found.box, found.size, reach) }
+
+        /// The same limits the edit has.
+        func size(times: CGFloat) -> Int {
+            let wanted = Int((CGFloat(size) * times).rounded())
+            if case .insert = item { return OnTop(centre: spot, width: wanted).width }
+            return min(max(wanted, TextOverlay.scales.lowerBound), TextOverlay.scales.upperBound)
+        }
+
+        var spot: Spot { Spot(x: Int((min(max(box.midX, 0), 1) * 1000).rounded()), y: Int((min(max(box.midY, 0), 1) * 1000).rounded())) }
+    }
     @State private var grab: Grab?
     @State private var isMoving = false
     @State private var isPinching = false
@@ -34,6 +49,10 @@ struct PictureTouch: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Palette.apricot, lineWidth: 2)
                         .frame(width: box.width * space.size.width, height: box.height * space.size.height)
                         .offset(x: box.minX * space.size.width, y: box.minY * space.size.height).allowsHitTesting(false)
+                    let corner = Self.corner(of: box, space.size)
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.onApricot)
+                        .frame(width: 24, height: 24).background(Palette.apricot, in: .circle)
+                        .position(x: corner.x, y: corner.y).allowsHitTesting(false)
                 }
             }
             .clipped()
@@ -44,12 +63,25 @@ struct PictureTouch: View {
 
     private func find(_ point: CGPoint, _ size: CGSize) -> Grab? {
         let boxes = player.onPicture
-        if let only { return boxes.first { $0.item == only }.map { Grab(item: $0.item, box: $0.box) } }
+        if let held = only ?? held, let box = boxes.first(where: { $0.item == held }) {
+            let corner = Self.corner(of: box.box, size)
+            if hypot(point.x - corner.x, point.y - corner.y) < 24 { return Grab(box, reach: Self.reach(point, box.box, size)) }
+        }
+        if let only { return boxes.first { $0.item == only }.map { Grab($0) } }
         // Small things are still big enough for a finger.
         return boxes.last { box in
             let (width, height) = (max(box.box.width * size.width, 44), max(box.box.height * size.height, 44))
             return abs(point.x - box.box.midX * size.width) <= width / 2 && abs(point.y - box.box.midY * size.height) <= height / 2
-        }.map { Grab(item: $0.item, box: $0.box) }
+        }.map { Grab($0) }
+    }
+
+    /// Where the handle sits. It stays on the picture when the words go past its edge.
+    private static func corner(of box: CGRect, _ size: CGSize) -> CGPoint {
+        CGPoint(x: min(max(box.maxX * size.width, 14), size.width - 14), y: min(max(box.maxY * size.height, 14), size.height - 14))
+    }
+
+    private static func reach(_ point: CGPoint, _ box: CGRect, _ size: CGSize) -> CGFloat {
+        max(hypot(point.x - box.midX * size.width, point.y - box.midY * size.height), 12)
     }
 
     private func drag(_ size: CGSize) -> some Gesture {
@@ -64,12 +96,18 @@ struct PictureTouch: View {
                     withAnimation(.trimQuick) { isMoving = true }
                 }
                 guard let grab else { return }
+                if let reach = grab.reach {
+                    last = (grab.spot, grab.size(times: Self.reach(touch.location, grab.box, size) / reach))
+                    return change(grab.item, grab.spot, last?.width, false)
+                }
                 var (x, y) = (grab.box.midX + touch.translation.width / size.width, grab.box.midY + touch.translation.height / size.height)
                 let near = (x: abs(x - 0.5) < 0.018, y: abs(y - 0.5) < 0.012)
                 if near.x, !isCentred.x || near.y && !isCentred.y { Feedback.send(.choice) }
                 isCentred = near
                 if near.x { x = 0.5 }
                 if near.y { y = 0.5 }
+                // The middle stays on the picture, so nothing can get lost.
+                (x, y) = (min(max(x, 0), 1), min(max(y, 0), 1))
                 last = (Spot(x: Int((x * 1000).rounded()), y: Int((y * 1000).rounded())), nil)
                 change(grab.item, last!.spot, nil, false)
             }
@@ -90,13 +128,14 @@ struct PictureTouch: View {
             .onChanged { touch in
                 if !isPinching {
                     isPinching = true
-                    grab = player.onPicture.first { $0.item == held }.map { Grab(item: $0.item, box: $0.box) } ?? find(touch.startLocation, size)
+                    let boxes = player.onPicture
+                    grab = boxes.first { $0.item == only ?? held }.map { Grab($0) } ?? find(touch.startLocation, size) ?? (boxes.count == 1 ? Grab(boxes[0]) : nil)
+                    withAnimation(.trimQuick) { isMoving = false }
                     if let grab { held = grab.item; player.pause() }
                 }
-                guard let grab, case .insert = grab.item else { return }
-                let spot = Spot(x: Int((grab.box.midX * 1000).rounded()), y: Int((grab.box.midY * 1000).rounded()))
-                last = (spot, OnTop(centre: spot, width: Int((grab.box.width * 1000 * touch.magnification).rounded())).width)
-                change(grab.item, spot, last?.width, false)
+                guard let grab else { return }
+                last = (grab.spot, grab.size(times: touch.magnification))
+                change(grab.item, grab.spot, last?.width, false)
             }
             .onEnded { _ in
                 if let grab, let last { change(grab.item, last.spot, last.width, true) }

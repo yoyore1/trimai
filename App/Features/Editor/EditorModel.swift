@@ -20,7 +20,7 @@ final class EditorModel {
     /// The cut in pieces, the way the strip picks them up.
     private(set) var parts: [CutPart] = []
     private(set) var part: CutPart?
-    /// The text, photo or clip that's picked up on the picture.
+    /// The words, photo or clip that's picked up on the picture.
     var held: OnPicture.Item? { didSet { if held != nil { (part, heldSound) = (nil, nil) } } }
     private(set) var heldSound: SoundID?
     /// What would fix the light, when the first cut looks too dark and nobody has decided yet.
@@ -225,22 +225,24 @@ final class EditorModel {
     func soundPoint(at seconds: Double) -> SourcePoint? { seconds < 0.1 ? nil : point(at: seconds) }
 
     /// Follows a finger that moves or sizes something on the picture. It becomes an edit when the finger lifts.
-    func move(_ item: OnPicture.Item, to spot: Spot, width: Int?, isDone: Bool) {
+    func move(_ item: OnPicture.Item, to spot: Spot, size: Int?, isDone: Bool) {
         let operation: EditOperation
         switch item {
         case .text(let id):
             guard var text = state.texts?.first(where: { $0.id == id }) else { return }
             text.spot = spot
+            if let size { text.scale = size }
             operation = .setText(text)
         case .insert(let id):
             guard var insert = state.inserts?.first(where: { $0.id == id }), var place = insert.onTop else { return }
             place.centre = spot
-            if let width { place.width = width }
+            if let size { place.width = size }
             insert.onTop = place
             operation = .setInsert(insert)
+        case .captions: operation = .setCaptionSpot(spot, scale: size ?? state.captions.scale)
         }
         if isDone {
-            apply([operation], width == nil ? "Moved something on the picture" : "Changed a size")
+            apply([operation], size == nil ? "Moved something on the picture" : "Changed a size")
         } else if let next = try? state.applying([operation], origin: .creator, material: material) {
             player.show(plan(for: next))
         }
@@ -254,6 +256,7 @@ final class EditorModel {
         switch held {
         case .text(let id): apply([.removeText(id)], "Removed text", feedback: .cut)
         case .insert(let id): apply([.removeInsert(id)], "Removed a clip", feedback: .cut)
+        case .captions: apply([.setCaptions(false)], "Turned captions off", feedback: .cut)
         case nil: return
         }
         held = nil
@@ -341,6 +344,7 @@ final class EditorModel {
         switch held {
         case .text(let id): if state.texts?.contains(where: { $0.id == id }) != true { held = nil }
         case .insert(let id): if state.inserts?.contains(where: { $0.id == id && $0.onTop != nil }) != true { held = nil }
+        case .captions: if !state.captions.isOn { held = nil }
         case nil: break
         }
         guard missing.isEmpty else { return }

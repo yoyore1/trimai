@@ -252,6 +252,41 @@ import UniformTypeIdentifiers
         #expect(first.brightness(0.4, 0.882) == later.brightness(0.4, 0.882) && plain.width > 0)
     }
 
+    @Test func pinchedTextGrowsButNeverPastTheEdges() throws {
+        let writer = TextArtist(size: CGSize(width: 1080, height: 1920), fontName: CaptionArtist.defaultFont)
+        func drawn(_ text: String, _ scale: Int?) throws -> TextArtist.Drawing {
+            try #require(writer.drawing(of: TextOverlay(text: text, at: SourcePoint(asset: "a", time: .zero), scale: scale)))
+        }
+        let (usual, double) = (try drawn("Sale", nil), try drawn("Sale", 200))
+        #expect(usual.scale == 100 && double.scale == 200)
+        #expect(abs(double.image.extent.width / usual.image.extent.width - 2) < 0.15)
+        let long = try drawn("Everything in the shop is half price until Sunday", 300)
+        #expect(long.image.extent.width <= 1080 + 48 && long.scale < 300 && long.scale > 100)
+    }
+
+    @Test func captionsSitWhereTheyWerePutAndWrapWhenTheyreBig() throws {
+        let frame = CGSize(width: 1080, height: 1920)
+        var project = try single(words: "I stopped buying lattes".split(separator: " ").enumerated().map { (index: Int, word: Substring) -> Word in
+            Word(id: WordID("\(index)"), text: String(word), range: range(Int64(index) * 300, Int64(index) * 300 + 280))
+        })
+        func box(_ style: CaptionStyle, _ spot: Spot?, _ scale: Int?) throws -> CGRect {
+            try project.apply([.setCaptions(true), .setCaptionStyle(style), .setCaptionSpot(spot, scale: scale)], summary: "Captions")
+            let plan = RenderPlan(project: project) { _ in URL(filePath: "/nowhere") }
+            let line = try #require(plan.captions.first)
+            return try #require(CaptionArtist(plan, size: frame, fontName: CaptionArtist.defaultFont).image(for: line, activeWord: 1)).extent
+        }
+        for style in CaptionStyle.allCases where style != .word {
+            let usual = try box(style, nil, nil)
+            #expect(abs(usual.midY - 1920 * 0.27) < 2)
+            let moved = try box(style, Spot(x: 400, y: 200), nil)
+            #expect(abs(moved.midX - 432) < 2 && abs(moved.midY - 1536) < 2 && moved.size == usual.size)
+            let small = try box(style, nil, 50)
+            #expect(abs(small.height / usual.height - 0.5) < 0.05)
+            let big = try box(style, nil, 220)
+            #expect(big.width <= 1080 + 120 && big.height > usual.height * 3, "\(style)")
+        }
+    }
+
     // MARK: Sounds
 
     @Test func musicPlaysUnderTheVoiceAndEndsSoftly() async throws {

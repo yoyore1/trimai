@@ -22,8 +22,15 @@ struct CaptionsSheet: View {
                 ChoiceGrid(options: [(.classic, "Classic"), (.box, "Box"), (.highlight, "Highlight"), (.bold, "Bold"), (.marker, "Marker"), (.word, "One word")],
                            selection: Binding { captions.style } set: { editor.apply([.setCaptionStyle($0)], "Changed the caption style", feedback: nil) }) { CaptionSample(style: $0) }
                 label("Position")
-                Segments(options: [(.top, "Top"), (.middle, "Middle"), (.bottom, "Bottom")],
-                         selection: Binding { captions.placement } set: { editor.apply([.setCaptionPlacement($0)], "Moved the captions", feedback: nil) })
+                // Captions that were dragged or pinched aren't any of these, until one is chosen again.
+                Segments(options: [(CaptionPlacement?.some(.top), "Top"), (.some(.middle), "Middle"), (.some(.bottom), "Bottom")], selection: Binding {
+                    captions.spot == nil ? captions.placement : nil
+                } set: { if let place = $0 { editor.apply([.setCaptionPlacement(place)], "Moved the captions", feedback: nil) } })
+                label("Size")
+                Segments(options: [(Int?.some(75), "Small"), (.some(100), "Medium"), (.some(135), "Large")], selection: Binding {
+                    [75, 100, 135].first { $0 == captions.scale ?? 100 }
+                } set: { if let size = $0 { editor.apply([.setCaptionSpot(captions.spot, scale: size)], "Changed the caption size", feedback: nil) } })
+                Text("You can also drag and pinch them right on the video.").trimType(.small).foregroundStyle(Palette.dim).padding(.top, 10)
                 label("Words")
                 Text("Tap a word to fix its spelling. The sound doesn’t change.").trimType(.small).foregroundStyle(Palette.dim).padding(.bottom, 10)
                 lines(editor.project.captionLines)

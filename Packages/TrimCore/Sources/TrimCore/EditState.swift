@@ -96,6 +96,10 @@ public struct CaptionSettings: Hashable, Codable, Sendable {
     public var isOn = false
     public var style = CaptionStyle.classic
     public var placement = CaptionPlacement.bottom
+    /// Where they were dragged to. Nil is the usual spot for their placement.
+    public var spot: Spot?
+    /// What they were pinched to, in percent of their usual size. Nil is 100.
+    public var scale: Int?
     /// Display corrections. The original transcript is never overwritten.
     public var corrections: [WordID: String] = [:]
     public init() {}
@@ -108,6 +112,8 @@ public struct EditStyle: Hashable, Codable, Sendable {
     public var captionsOn = false
     public var captionStyle = CaptionStyle.classic
     public var captionPlacement = CaptionPlacement.bottom
+    public var captionSpot: Spot?
+    public var captionScale: Int?
     public init() {}
 }
 
@@ -154,6 +160,7 @@ public struct EditState: Hashable, Codable, Sendable {
             style.captionsOn = captions.isOn
             style.captionStyle = captions.style
             style.captionPlacement = captions.placement
+            (style.captionSpot, style.captionScale) = (captions.spot, captions.scale)
             return style
         }
         set {
@@ -162,6 +169,7 @@ public struct EditState: Hashable, Codable, Sendable {
             captions.isOn = newValue.captionsOn
             captions.style = newValue.captionStyle
             captions.placement = newValue.captionPlacement
+            (captions.spot, captions.scale) = (newValue.captionSpot, newValue.captionScale)
         }
     }
 
@@ -258,6 +266,8 @@ public struct EditState: Hashable, Codable, Sendable {
             if let light = edit.light, !light.isValid { throw EditError.outOfBounds("light") }
         }
         try validateExtras(in: material)
+        if let spot = captions.spot, !spot.isValid { throw EditError.outOfBounds("place") }
+        if let scale = captions.scale, !TextOverlay.scales.contains(scale) { throw EditError.outOfBounds("size") }
         let words = Set(material.segments.flatMap(\.words).map(\.id))
         for id in captions.corrections.keys where !words.contains(id) { throw EditError.unknownWord(id) }
     }

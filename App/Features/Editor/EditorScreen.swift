@@ -123,7 +123,8 @@ private struct EditorContent: View {
             ZStack {
                 Palette.surround
                 PlayerSurface(player: editor.player.player)
-                if !editor.player.isPlaying, editor.player.isReady { PlayMark() }
+                // Out of the way while something on the picture is held.
+                if !editor.player.isPlaying, editor.player.isReady, editor.held == nil { PlayMark() }
                 if let problem = editor.player.problem { Text(problem).trimType(.small).foregroundStyle(.white) }
             }
             .overlay(alignment: .topLeading) {
@@ -132,7 +133,7 @@ private struct EditorContent: View {
             .overlay {
                 if editor.player.isReady, !editor.isComparing {
                     PictureTouch(player: editor.player, held: $editor.held, showsGuides: editor.state.shape == .vertical, tap: editor.player.toggle) {
-                        editor.move($0, to: $1, width: $2, isDone: $3)
+                        editor.move($0, to: $1, size: $2, isDone: $3)
                     }
                 }
             }
@@ -311,6 +312,7 @@ private struct HeldTools: View {
                 switch editor.held {
                 case .text(let id): editor.sheet = .oneText(id)
                 case .insert(let id): editor.sheet = .oneClip(id)
+                case .captions: editor.sheet = .captions
                 case nil: break
                 }
             }
