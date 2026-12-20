@@ -9,7 +9,7 @@ import XCTest
     init(_ test: XCTestCase, _ options: [String]) {
         self.test = test
         test.continueAfterFailure = false
-        app.launchArguments = options + ["-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments = options + ["-ApplePersistenceIgnoreState", "YES", "-TrimStillPip", "YES"]
         app.launch()
     }
 

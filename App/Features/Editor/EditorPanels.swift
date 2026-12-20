@@ -39,7 +39,7 @@ private struct PanelPage<Extra: View, Content: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) { content }.padding(.bottom, 6).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
-            .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).frame(height: min(height, 216))
+            .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).frame(height: min(height, 232))
         }
         .padding(.horizontal, 8)
     }
