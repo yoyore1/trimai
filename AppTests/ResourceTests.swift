@@ -14,7 +14,8 @@ import TrimCore
     }
 
     @Test(arguments: ["TrimPip", "TrimPipDirector", "TrimPipCoffee", "TrimCue",
-                      "TrimPipDirectorBody", "TrimPipDirectorPart", "TrimPipDirectorFront", "TrimPipWaveBody", "TrimPipWavePart", "TrimPipCoffeeBody", "TrimPipCoffeePart", "TrimPipPhoneBody", "TrimPipPhonePart", "TrimPipPhoneFront", "TrimPipSleep", "TrimScout", "TrimWordmark"])
+                      "TrimPipDirectorBody", "TrimPipDirectorPart", "TrimPipDirectorFront", "TrimPipWaveBody", "TrimPipWavePart", "TrimPipCoffeeBody", "TrimPipCoffeePart", "TrimPipCoffeeSip", "TrimPipCoffeeBeak", "TrimPipCoffeeEyes",
+                      "TrimPipPhoneBody", "TrimPipPhonePart", "TrimPipPhoneFront", "TrimPipSleep", "TrimScout", "TrimWordmark"])
     func imageExists(name: String) {
         #expect(UIImage(named: name) != nil)
     }

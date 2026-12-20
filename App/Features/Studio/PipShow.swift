@@ -22,6 +22,10 @@ struct PipShow: View {
         var flash = 0.0
         var dream = 0.0
         var typing = 0.0
+        var jolt = 0.0
+        /// Only with his coffee: his beak around the straw, and his eyes after it.
+        var isSipping = false
+        var isAwake = false
     }
 
     private struct Cue: Equatable { let isOn: Bool; let taps: Int }
@@ -72,6 +76,10 @@ struct PipShow: View {
             .shadow(color: Color(hex: 0x873711).opacity(0.1), radius: 4, y: 5)
             .overlay { SnapLines(share: pose.snap).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).opacity(pose.snap > 0 ? 1 - pose.snap : 0) }
             .overlay {
+                SnapLines(share: pose.jolt, centre: UnitPoint(x: 0.42, y: 0.3), start: 0.33, angles: [-172, -142, -112, -68, -38])
+                    .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).opacity(pose.jolt > 0 ? 1 - pose.jolt : 0)
+            }
+            .overlay {
                 Circle().fill(RadialGradient(colors: [.white, .white.opacity(0)], center: .center, startRadius: 0, endRadius: side * 0.32))
                     .frame(width: side * 0.64, height: side * 0.64).position(x: side * 0.61, y: side * 0.5).opacity(pose.flash)
             }
@@ -98,9 +106,12 @@ struct PipShow: View {
             }
         case .coffee:
             ZStack {
-                layer("TrimPipCoffeeBody")
+                layer(pose.isSipping ? "TrimPipCoffeeSip" : "TrimPipCoffeeBody")
                 layer("TrimPipCoffeePart").rotationEffect(.degrees(-13 * pose.part), anchor: UnitPoint(x: 0.78, y: 0.58))
                     .offset(x: side * -0.035 * pose.part, y: side * 0.055 * pose.part)
+                // The straw goes behind the tip of his beak.
+                if pose.isSipping { layer("TrimPipCoffeeBeak") }
+                if pose.isAwake { layer("TrimPipCoffeeEyes") }
             }
         case .phone:
             ZStack {
@@ -176,14 +187,28 @@ struct PipShow: View {
             for _ in 0..<2 {
                 try await rest(0.6)
                 try await to(0.5) { ($0.part, $0.tilt) = (1, 2) }
-                for _ in 0..<3 {
-                    try await to(0.2) { $0.stretch = 0.016 }
-                    try await to(0.2) { $0.stretch = 0 }
-                }
-                try await to(0.5) { ($0.part, $0.tilt) = (0, 0) }
-                for turn in 0..<4 { try await to(0.14) { $0.tilt = turn.isMultiple(of: 2) ? -2.5 : 2.5 } }
+                pose.isSipping = true
+                try await gulp(3)
+                // And then it hits him.
+                pose.isAwake = true
+                pose.jolt = 0.01
+                withAnimation(.easeOut(duration: 0.5)) { pose.jolt = 1 }
+                try await to(0.09) { ($0.stretch, $0.height, $0.tilt) = (0.08, -0.05, 0) }
                 try await settle()
-                try await rest(0.8)
+                pose.jolt = 0
+                for turn in 0..<10 { try await to(0.04) { $0.x = turn.isMultiple(of: 2) ? -0.007 : 0.007 } }
+                try await to(0.04) { $0.x = 0 }
+                try await gulp(2)
+                pose.isSipping = false
+                try await to(0.4) { $0.part = 0 }
+                for _ in 0..<2 {
+                    try await to(0.12) { $0.height = -0.045 }
+                    try await to(0.12) { $0.height = 0 }
+                }
+                try await settle()
+                try await rest(0.9)
+                pose.isAwake = false
+                try await rest(0.6)
             }
         case .phone:
             try await rest(0.5)
@@ -210,6 +235,13 @@ struct PipShow: View {
             }
             pose.dream = 0
             try await to(0.3) { $0.stretch = 0 }
+        }
+    }
+
+    private func gulp(_ count: Int) async throws {
+        for _ in 0..<count {
+            try await to(0.2) { $0.stretch = 0.016 }
+            try await to(0.2) { $0.stretch = 0 }
         }
     }
 
@@ -260,7 +292,10 @@ struct PipShow: View {
         try await settle()
     }
 
-    private func wear(_ next: Look) { (look, pose.part, pose.otherHand) = (next, 0, 0) }
+    private func wear(_ next: Look) {
+        (look, pose.part, pose.otherHand) = (next, 0, 0)
+        (pose.isSipping, pose.isAwake) = (false, false)
+    }
 
     private func to(_ seconds: Double, _ change: (inout Pose) -> Void) async throws {
         withAnimation(.easeInOut(duration: seconds)) { change(&pose) }
@@ -283,17 +318,21 @@ private struct CardEdge: Shape {
     }
 }
 
-/// The little lines that fly off the clapperboard when it shuts.
+/// The little lines that fly off the clapperboard when it shuts, and off his head when the coffee works.
 private struct SnapLines: Shape {
     var share: Double
+    var centre = UnitPoint(x: 0.76, y: 0.5)
+    /// How far from the centre they begin.
+    var start = 0.07
+    var angles: [Double] = [-100, -65, -30, 5]
     var animatableData: Double { get { share } set { share = newValue } }
 
     func path(in rect: CGRect) -> Path {
         Path { path in
-            let centre = CGPoint(x: rect.width * 0.76, y: rect.height * 0.5)
-            for angle in [-100.0, -65, -30, 5] {
+            let centre = CGPoint(x: rect.width * self.centre.x, y: rect.height * self.centre.y)
+            for angle in angles {
                 let way = CGPoint(x: cos(angle * .pi / 180), y: sin(angle * .pi / 180))
-                let (near, far) = (rect.width * (0.07 + 0.1 * share), rect.width * (0.12 + 0.16 * share))
+                let (near, far) = (rect.width * (start + 0.1 * share), rect.width * (start + 0.05 + 0.16 * share))
                 path.move(to: CGPoint(x: centre.x + way.x * near, y: centre.y + way.y * near))
                 path.addLine(to: CGPoint(x: centre.x + way.x * far, y: centre.y + way.y * far))
             }
