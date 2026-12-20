@@ -14,8 +14,6 @@ final class EditorModel {
 
     /// What's under the video instead of the tools.
     enum Panel: Hashable { case text, style(TextID), sound, voice, volume(SoundID), adjust(SegmentID?) }
-    /// Whose bars are under the strip.
-    enum LaneKind { case texts, inserts, sounds, none }
 
     let player = CutPlayer()
     private(set) var project: ProjectDocument
@@ -35,7 +33,6 @@ final class EditorModel {
     /// A finger is on the picture. Nothing around it moves until it lifts.
     var isTouching = false { didSet { if !isTouching, oldValue { settle() } } }
     var panel: Panel? { didSet { if panel != oldValue { settle() } } }
-    private(set) var lanes = LaneKind.sounds
     /// Text that's being typed.
     private(set) var draft: TextOverlay?
     private(set) var isAddingSound = false
@@ -211,7 +208,6 @@ final class EditorModel {
         case .sound(let id):
             (part, held) = (nil, nil)
             heldSound = id
-        case .insert(let id) where state.inserts?.first(where: { $0.id == id })?.onTop == nil: sheet = .oneClip(id)
         case .text, .insert: held = item?.onPicture
         }
         settle()
@@ -232,7 +228,10 @@ final class EditorModel {
         }
     }
 
-    /// Keeps the bars and the panel with whatever is picked up.
+    /// The light is judged by the picture, so there it gets the room.
+    var showsBars: Bool { panel?.isAdjust != true }
+
+    /// Keeps the panel with whatever is picked up.
     private func settle() {
         switch panel {
         case .style: if case .text(let id) = held { panel = .style(id) } else { panel = held == nil ? .text : nil }
@@ -240,13 +239,6 @@ final class EditorModel {
         case .voice: if held != nil || heldSound != nil { panel = .sound }
         case .text, .sound: if case .captions = held { panel = nil }
         default: break
-        }
-        switch (held, panel) {
-        case (.text, _), (nil, .text), (nil, .style): lanes = .texts
-        case (.insert, _): lanes = .inserts
-        // The picture is what matters there, so it gets the room.
-        case (_, .adjust): lanes = .none
-        default: lanes = .sounds
         }
     }
 
@@ -281,11 +273,16 @@ final class EditorModel {
         switch item {
         case .text(let id):
             guard var text = state.texts?.first(where: { $0.id == id }) else { return }
+            if text.isWhole == true, let first = point(at: 0) { (text.isWhole, text.at, text.length) = (nil, first, timeline.duration) }
             if let start, let at = point(at: start) { text.at = at }
             if let length { text.length = max(time(length), .milliseconds(300)) }
             if apply([.setText(text)], summary) { goTo(item) }
         case .insert(let id):
             guard var insert = state.inserts?.first(where: { $0.id == id }) else { return }
+            if insert.isWhole == true, let first = point(at: 0) {
+                (insert.isWhole, insert.at) = (nil, first)
+                if insert.file.duration == nil { insert.length = timeline.duration }
+            }
             if let start, let at = point(at: start) { insert.at = at }
             insert.from = time(from)
             if let length { insert.length = max(time(length), .milliseconds(300)) }
@@ -299,6 +296,33 @@ final class EditorModel {
             if let all = sound.file.duration { sound.length = min(sound.length, all - sound.from) }
             apply([.setAddedSound(sound)], summary)
         }
+    }
+
+    private var heldItem: Added? {
+        if let heldSound { return .sound(heldSound) }
+        return switch held {
+        case .text(let id): .text(id)
+        case .insert(let id): .insert(id)
+        case .captions, nil: nil
+        }
+    }
+
+    var isHeldOnWholeVideo: Bool {
+        heldItem.flatMap(range).map { $0.start == .zero && $0.end == timeline.duration } ?? false
+    }
+
+    /// Stretches what's held from the first moment to the last.
+    func fillVideo() {
+        commit()
+        guard let item = heldItem, let now = range(of: item) else { return }
+        let whole = timeline.duration
+        let operation: EditOperation? = switch item {
+        case .text(let id): state.texts?.first { $0.id == id }.map { .setText($0.throughout()) }
+        case .insert(let id): state.inserts?.first { $0.id == id }.map { .setInsert($0.throughout(whole)) }
+        case .sound(let id): state.sounds?.first { $0.id == id }.map { .setAddedSound($0.throughout(whole)) }
+        }
+        guard let operation, apply([operation], "Put something on the whole video"), !isHeldOnWholeVideo else { return }
+        app.say("It’s shorter than the video, so it stops at \(TimeText.clock((range(of: item) ?? now).end)).")
     }
 
     func duplicateHeld() {
@@ -616,7 +640,7 @@ final class EditorModel {
         if let sound = heldSound, state.sounds?.contains(where: { $0.id == sound }) != true { heldSound = nil }
         switch held {
         case .text(let id): if state.texts?.contains(where: { $0.id == id }) != true { held = nil }
-        case .insert(let id): if state.inserts?.contains(where: { $0.id == id && $0.onTop != nil }) != true { held = nil }
+        case .insert(let id): if state.inserts?.contains(where: { $0.id == id }) != true { held = nil }
         case .captions: if !state.captions.isOn { held = nil }
         case nil: break
         }

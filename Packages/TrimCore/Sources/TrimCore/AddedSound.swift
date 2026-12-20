@@ -66,6 +66,19 @@ extension EditState {
     }
 }
 
+extension AddedSound {
+    /// From the start of the video, and for as long as the file can.
+    public func throughout(_ video: MediaTime) -> AddedSound {
+        var copy = self
+        copy.at = nil
+        if let all = file.duration {
+            copy.from = max(.zero, min(from, all - video))
+            copy.length = all - copy.from
+        }
+        return copy
+    }
+}
+
 extension Placed where Item == AddedSound {
     /// A copy that plays right after this one, or at the same time when the video ends too soon for that.
     public func duplicate(in state: EditState, of material: SourceMaterial) -> AddedSound {

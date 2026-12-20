@@ -236,7 +236,9 @@ extension EditState {
             guard origin == .creator else { throw EditError.manualOnly("setText") }
             text.text = text.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.scale == 100 { text.scale = nil }
-            texts = (texts ?? []).filter { $0.id != text.id } + [text]
+            // It keeps its place, so its row stays where it is.
+            let index = texts?.firstIndex { $0.id == text.id }
+            if let index { texts?[index] = text } else { texts = (texts ?? []) + [text] }
 
         case .removeText(let id):
             guard origin == .creator else { throw EditError.manualOnly("removeText") }
@@ -245,7 +247,8 @@ extension EditState {
 
         case .setInsert(let insert):
             guard origin == .creator else { throw EditError.manualOnly("setInsert") }
-            inserts = (inserts ?? []).filter { $0.id != insert.id } + [insert]
+            let index = inserts?.firstIndex { $0.id == insert.id }
+            if let index { inserts?[index] = insert } else { inserts = (inserts ?? []) + [insert] }
 
         case .removeInsert(let id):
             guard origin == .creator else { throw EditError.manualOnly("removeInsert") }

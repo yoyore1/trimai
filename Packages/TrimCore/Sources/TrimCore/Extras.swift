@@ -52,6 +52,8 @@ public struct TextOverlay: Hashable, Codable, Sendable, Identifiable {
     public var size: Size
     public var at: SourcePoint
     public var length: MediaTime
+    /// Up from the first moment to the last, however the cut changes. Nil goes by `at` and `length`.
+    public var isWhole: Bool?
     /// Where it was dragged to. Nil is the usual spot for its place.
     public var spot: Spot?
     /// What it was pinched to, in percent of its size. Nil is 100.
@@ -94,6 +96,8 @@ public struct Insert: Hashable, Codable, Sendable, Identifiable {
     public var from: MediaTime
     public var at: SourcePoint
     public var length: MediaTime
+    /// From the first moment to the last, or for as long as the clip is. Nil goes by `at` and `length`.
+    public var isWhole: Bool?
     /// Nil covers the whole picture.
     public var onTop: OnTop?
 
@@ -111,7 +115,14 @@ extension TextOverlay {
     /// The same words again at the same time, a little lower than they are now so both can be seen.
     public func duplicate(from middle: Spot) -> TextOverlay {
         var copy = TextOverlay(text: text, look: look, place: place, size: size, at: at, length: length, spot: middle.beside, scale: scale)
-        (copy.font, copy.colour) = (font, colour)
+        (copy.font, copy.colour, copy.isWhole) = (font, colour, isWhole)
+        return copy
+    }
+
+    /// The same words for the whole video.
+    public func throughout() -> TextOverlay {
+        var copy = self
+        copy.isWhole = true
         return copy
     }
 }
@@ -120,7 +131,20 @@ extension Insert {
     public func duplicate() -> Insert {
         var place = onTop
         if let centre = place?.centre { place?.centre = centre.beside }
-        return Insert(file: file, from: from, at: at, length: length, onTop: place)
+        var copy = Insert(file: file, from: from, at: at, length: length, onTop: place)
+        copy.isWhole = isWhole
+        return copy
+    }
+
+    /// The same picture for the whole video. A clip starts early enough in its file to last, if it can.
+    public func throughout(_ video: MediaTime) -> Insert {
+        var copy = self
+        copy.isWhole = true
+        if let all = file.duration {
+            copy.from = max(.zero, min(from, all - video))
+            copy.length = min(all - copy.from, EditState.overlayLengths.upperBound)
+        }
+        return copy
     }
 }
 
@@ -131,23 +155,26 @@ public struct Placed<Item: Hashable & Sendable>: Hashable, Sendable {
 }
 
 extension EditState {
-    static let overlayLengths = MediaTime.milliseconds(300)...MediaTime.seconds(120)
+    public static let overlayLengths = MediaTime.milliseconds(300)...MediaTime.seconds(3600)
 
     /// The texts seen in this cut, in order. One whose words were cut is left out, and comes back with them.
     public func placedTexts(in material: SourceMaterial) -> [Placed<TextOverlay>] {
-        place(texts ?? [], in: material, at: \.at, length: \.length)
+        place(texts ?? [], in: material, at: { $0.isWhole == true ? nil : $0.at }, length: { $0.isWhole == true ? Self.overlayLengths.upperBound : $0.length })
     }
 
     public func placedInserts(in material: SourceMaterial) -> [Placed<Insert>] {
-        place(inserts ?? [], in: material, at: \.at, length: \.length)
+        place(inserts ?? [], in: material, at: { $0.isWhole == true ? nil : $0.at },
+              length: { $0.isWhole == true && $0.file.duration == nil ? Self.overlayLengths.upperBound : $0.length })
     }
 
-    private func place<Item: Hashable & Sendable>(_ items: [Item], in material: SourceMaterial, at point: (Item) -> SourcePoint,
+    /// No point starts with the video.
+    private func place<Item: Hashable & Sendable>(_ items: [Item], in material: SourceMaterial, at point: (Item) -> SourcePoint?,
                                                   length: (Item) -> MediaTime) -> [Placed<Item>] {
         guard !items.isEmpty else { return [] }
         let timeline = timeline(in: material)
         return items.compactMap { item in
-            guard let start = timeline.time(of: point(item), in: material), start < timeline.duration else { return nil }
+            let found = point(item).map { timeline.time(of: $0, in: material) } ?? .zero
+            guard let start = found, start < timeline.duration else { return nil }
             return Placed(item: item, range: MediaRange(start: start, end: min(start + length(item), timeline.duration)))
         }
         .sorted { $0.range.start < $1.range.start }

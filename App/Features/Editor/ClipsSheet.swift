@@ -71,15 +71,21 @@ struct ClipsSheet: View {
 
     private func open(_ insert: Insert) {
         (draft, settled) = (insert, insert)
-        start = editor.timeline.time(of: insert.at, in: editor.material)?.seconds ?? 0
-        (length, from) = (insert.length.seconds, insert.from.seconds)
+        start = insert.isWhole == true ? 0 : editor.timeline.time(of: insert.at, in: editor.material)?.seconds ?? 0
+        (length, from) = (insert.isWhole == true ? wholeLength(insert) : insert.length.seconds, insert.from.seconds)
+    }
+
+    /// How long something for the whole video is seen.
+    private func wholeLength(_ insert: Insert) -> Double {
+        let whole = editor.timeline.duration.seconds
+        return insert.file.duration == nil ? whole : min(insert.length.seconds, whole)
     }
 
     // MARK: One clip
 
     @ViewBuilder private var form: some View {
         let whole = editor.timeline.duration.seconds
-        let longest = max(min(draft?.file.duration?.seconds ?? 120, whole, 120), 0.5)
+        let longest = max(min(draft?.file.duration?.seconds ?? whole, whole), 0.5)
         if let plan = preview { MiniPlayer(plan: plan, start: min(start + 0.3, whole), plays: false, height: 250, touch: touch).padding(.bottom, 12) }
         Segments(options: [(false, "Full screen"), (true, "On top")], selection: Binding { draft?.onTop != nil } set: {
             draft?.onTop = $0 ? OnTop() : nil
@@ -123,6 +129,13 @@ struct ClipsSheet: View {
 
     private var current: Insert? {
         guard var insert = draft else { return nil }
+        if insert.isWhole == true {
+            if start < 0.05, abs(length - wholeLength(insert)) < 0.05 {
+                insert.from = MediaTime(rounding: from)
+                return insert.throughout(editor.timeline.duration)
+            }
+            insert.isWhole = nil
+        }
         let old = editor.timeline.time(of: insert.at, in: editor.material)?.seconds
         if old.map({ abs($0 - start) > 0.05 }) ?? true, let at = editor.point(at: start) { insert.at = at }
         insert.length = MediaTime(rounding: length)

@@ -240,6 +240,44 @@ private func roundTrip(_ project: ProjectDocument) throws -> ProjectDocument {
         #expect(throws: EditError.self) { try project.apply([.setInsert(clip)], summary: "Past its end") }
     }
 
+    @Test func wholeVideoStaysWholeWhenTheCutChanges() throws {
+        var project = try chat()
+        let point = SourcePoint(asset: "c", time: .milliseconds(100))
+        let title = TextOverlay(id: "t", text: "Offer", at: point).throughout()
+        let whole = project.timeline.duration
+        let photo = Insert(id: "p", file: Insert.File(name: "p.jpg", duration: nil), at: point, length: .seconds(1)).throughout(whole)
+        let short = Insert(id: "s", file: Insert.File(name: "s.mov", duration: .seconds(2)), from: .seconds(1), at: point, length: .seconds(1)).throughout(whole)
+        let song = Insert.File(name: "song.m4a", duration: whole + .seconds(10))
+        let music = AddedSound(id: "m", title: "Song", kind: .file, file: song, from: .seconds(4), at: point, length: .seconds(1)).throughout(whole)
+        #expect(music.from == .seconds(4) && short.from == .zero)
+        try project.apply([.setText(title), .setInsert(photo), .setInsert(short), .setAddedSound(music)], summary: "Whole")
+        func check(_ project: ProjectDocument) {
+            let all = MediaRange(start: .zero, end: project.timeline.duration)
+            #expect(project.state.placedTexts(in: project.material).map(\.range) == [all])
+            #expect(project.state.placedInserts(in: project.material).first { $0.item.id == "p" }?.range == all)
+            #expect(project.state.placedInserts(in: project.material).first { $0.item.id == "s" }?.range == MediaRange(start: .zero, end: min(.seconds(2), all.end)))
+            #expect(project.state.placedSounds(in: project.material).map(\.range) == [all])
+        }
+        check(project)
+        // Even when the words it was added at are gone.
+        let first = project.state.sentences(in: project.material)[0]
+        try project.apply(project.state.cutting(first, in: project.material), summary: "Cut")
+        #expect(project.timeline.duration < whole)
+        check(project)
+        #expect(try roundTrip(project) == project)
+        #expect(title.duplicate(from: Spot(x: 500, y: 200)).isWhole == true)
+    }
+
+    @Test func changingSomethingKeepsItsRow() throws {
+        var project = try chat()
+        let point = SourcePoint(asset: "c", time: .milliseconds(100))
+        var first = TextOverlay(id: "1", text: "One", at: point)
+        try project.apply([.setText(first), .setText(TextOverlay(id: "2", text: "Two", at: point))], summary: "Added")
+        first.text = "Uno"
+        try project.apply([.setText(first)], summary: "Changed")
+        #expect(project.state.texts?.map(\.text) == ["Uno", "Two"])
+    }
+
     @Test func suggestionsCantUseTheHandTools() throws {
         let project = try chat()
         let point = SourcePoint(asset: "c", time: .zero)

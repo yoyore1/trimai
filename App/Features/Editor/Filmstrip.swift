@@ -41,13 +41,12 @@ struct Filmstrip: View {
                         group(piece).offset(x: shift(piece)).offset(y: isLifted ? -7 : 0).opacity(isLifted ? 0.92 : 1)
                             .shadow(color: .black.opacity(isLifted ? 0.6 : 0), radius: 8, y: 4).zIndex(isLifted ? 1 : 0)
                     }
-                    if !editor.isComparing, lifting == nil { extras }
                     if let part = editor.part, lifting == nil { frame(around: part) }
                 }
                 .frame(width: width * scale, height: Self.height, alignment: .leading)
                 .animation(.trimQuick, value: lifting?.next)
                 .padding(.vertical, 6)
-                if !editor.isComparing, width > 0 { Lanes(editor: editor, width: width * scale) }
+                if !editor.isComparing, editor.showsBars, width > 0 { Lanes(editor: editor, width: width * scale) }
             }
         }
         .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
@@ -128,20 +127,6 @@ struct Filmstrip: View {
         guard length > 0, length * scale < 80 else { return }
         if scale <= 1.01 { zoomedForPart = true }
         withAnimation(.trimQuick) { scale = min(80 / length, 16) }
-    }
-
-    /// Thin lines that show where text and extra clips are.
-    private var extras: some View {
-        let (state, material) = (editor.state, editor.material)
-        return ZStack(alignment: .leading) {
-            if editor.lanes != .inserts { ForEach(state.placedInserts(in: material), id: \.item.id) { line($0.range, Palette.brightMint).offset(y: -24) } }
-            if editor.lanes != .texts { ForEach(state.placedTexts(in: material), id: \.item.id) { line($0.range, Palette.apricot).offset(y: 24) } }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func line(_ range: MediaRange, _ colour: Color) -> some View {
-        Capsule().fill(colour).frame(width: max(x(range.duration.seconds) - 5, 4), height: 4).shadow(color: .black.opacity(0.7), radius: 1.5).offset(x: x(range.start.seconds))
     }
 
     // MARK: Drawing

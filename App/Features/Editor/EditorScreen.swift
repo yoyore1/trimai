@@ -312,13 +312,16 @@ private struct HeldTools: View {
     let editor: EditorModel
 
     var body: some View {
-        ToolRow(smallest: 66) {
+        ToolRow(smallest: 56) {
             button("Done", "checkmark", colour: Palette.brightMint) { editor.letGo() }
             if editor.heldSound != nil { button("Volume", "speaker.wave.2.fill") { editor.editHeld() } } else if case .text(let id) = editor.held {
                 button("Edit", "pencil") { editor.editHeld() }
                 button("Style", "paintpalette") { editor.panel = .style(id) }
             } else { button("Edit", "slider.horizontal.3") { editor.editHeld() } }
-            if editor.held != .captions { button("Duplicate", "plus.square.on.square") { editor.duplicateHeld() } }
+            if editor.held != .captions {
+                button("Full video", "arrow.left.and.right", colour: editor.isHeldOnWholeVideo ? Palette.brightMint : .white) { editor.fillVideo() }
+                button("Duplicate", "plus.square.on.square") { editor.duplicateHeld() }
+            }
             button("Delete", "trash") { editor.deleteHeld() }
         }
     }

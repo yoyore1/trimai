@@ -6,6 +6,14 @@ import TrimMedia
 enum Added: Hashable {
     case text(TextID), insert(InsertID), sound(SoundID)
 
+    var kind: String {
+        switch self {
+        case .text: "text"
+        case .insert: "clip"
+        case .sound: "sound"
+        }
+    }
+
     var onPicture: OnPicture.Item? {
         switch self {
         case .text(let id): .text(id)
@@ -15,13 +23,20 @@ enum Added: Hashable {
     }
 }
 
-/// Bars under the strip. Drag one to move it, or drag its ends to change how long it lasts.
+/// Everything that was added, each in a row of its own under the strip: text, then clips and photos, then sounds, in the order they were added.
+/// Drag a bar to move it, or drag its ends to change how long it lasts.
 struct Lanes: View {
     let editor: EditorModel
     /// The width of the whole cut on the strip.
     let width: CGFloat
     @State private var shapes: [String: [Double]] = [:]
     @State private var moved: (id: Added, change: Change, by: Double)?
+    @State private var scrolled: CGFloat = 0
+    /// What the finger that's down is doing, decided once when it starts to move.
+    @State private var finger: (start: CGPoint, isScrolling: Bool, from: CGFloat)?
+
+    private static let height: CGFloat = 28
+    private static let step: CGFloat = 32
 
     private enum Change { case all, start, end }
     private static let grip: CGFloat = 13
@@ -36,36 +51,43 @@ struct Lanes: View {
 
     private var bars: [Bar] {
         let (state, material) = (editor.state, editor.material)
-        switch editor.lanes {
-        case .none: return []
-        case .texts:
-            return state.placedTexts(in: material).map { Bar(id: .text($0.item.id), title: $0.item.text, symbol: "textformat", range: $0.range, colour: Palette.apricot, length: $0.item.length.seconds) }
-        case .inserts:
-            return state.placedInserts(in: material).map {
-                let isPhoto = $0.item.file.duration == nil
-                return Bar(id: .insert($0.item.id), title: isPhoto ? "Photo" : "Clip", symbol: isPhoto ? "photo" : "film", range: $0.range, colour: Palette.brightMint,
-                           length: $0.item.length.seconds, from: $0.item.from.seconds, file: isPhoto ? nil : $0.item.file)
-            }
-        case .sounds:
-            return state.placedSounds(in: material).map {
-                let isVoice = $0.item.kind == .voiceover
-                return Bar(id: .sound($0.item.id), title: $0.item.title, symbol: isVoice ? "mic.fill" : "music.note", range: $0.range, colour: isVoice ? Palette.apricot : Palette.brightMint,
-                           length: $0.item.length.seconds, from: $0.item.from.seconds, file: $0.item.file)
-            }
+        let (texts, inserts, sounds) = (state.placedTexts(in: material), state.placedInserts(in: material), state.placedSounds(in: material))
+        return (state.texts ?? []).compactMap { text in texts.first { $0.item.id == text.id } }.map {
+            Bar(id: .text($0.item.id), title: $0.item.text, symbol: "textformat", range: $0.range, colour: Palette.apricot,
+                length: ($0.item.isWhole == true ? $0.range.duration : $0.item.length).seconds)
+        } + (state.inserts ?? []).compactMap { insert in inserts.first { $0.item.id == insert.id } }.map {
+            let isPhoto = $0.item.file.duration == nil
+            return Bar(id: .insert($0.item.id), title: isPhoto ? "Photo" : "Clip", symbol: isPhoto ? "photo" : "film", range: $0.range, colour: Color(hex: 0xC3B1FF),
+                       length: (isPhoto && $0.item.isWhole == true ? $0.range.duration : $0.item.length).seconds, from: $0.item.from.seconds, file: isPhoto ? nil : $0.item.file)
+        } + (state.sounds ?? []).compactMap { sound in sounds.first { $0.item.id == sound.id } }.map {
+            let isVoice = $0.item.kind == .voiceover
+            return Bar(id: .sound($0.item.id), title: $0.item.title, symbol: isVoice ? "mic.fill" : "music.note", range: $0.range, colour: Palette.brightMint,
+                       length: $0.item.length.seconds, from: $0.item.from.seconds, file: $0.item.file)
         }
     }
 
     var body: some View {
-        let lanes = Self.lanes(bars)
-        let height: CGFloat = lanes.count > 3 ? 22 : 30
-        VStack(spacing: 4) {
-            ForEach(Array(lanes.enumerated()), id: \.offset) { _, lane in
+        let bars = bars
+        let (room, extra) = (room(bars.count), extra(bars.count))
+        let top = min(scrolled, extra)
+        VStack(spacing: Self.step - Self.height) {
+            ForEach(Array(bars.enumerated()), id: \.element.id) { index, bar in
+                // A row that slid out of sight can't be touched either.
+                let middle = CGFloat(index) * Self.step + Self.height / 2 - top
                 ZStack(alignment: .leading) {
                     Color.white.opacity(0.05).clipShape(.rect(cornerRadius: 7, style: .continuous))
-                    ForEach(lane, id: \.id) { block($0, height) }
+                    block(bar, Self.height)
                 }
-                .frame(width: width, height: height, alignment: .leading)
+                .frame(width: width, height: Self.height, alignment: .leading).allowsHitTesting(middle > 0 && middle < room)
             }
+        }
+        .offset(y: -top)
+        .frame(height: room, alignment: .top).clipped()
+        .simultaneousGesture(scroll, including: extra > 0 ? .all : .subviews)
+        .onChange(of: bars.first { editor.isHeld($0.id) }?.id) { _, held in
+            guard let row = bars.firstIndex(where: { $0.id == held }) else { return }
+            let start = CGFloat(row) * Self.step
+            withAnimation(.trimQuick) { scrolled = min(max(min(scrolled, extra), start + Self.height - room), start) }
         }
         .task(id: editor.state.sounds?.map(\.file.name)) {
             for name in Set(editor.state.sounds?.map(\.file.name) ?? []) where shapes[name] == nil {
@@ -75,10 +97,30 @@ struct Lanes: View {
         }
     }
 
-    /// What's there at the same time goes under each other.
-    private static func lanes(_ bars: [Bar]) -> [[Bar]] {
-        bars.reduce(into: []) { lanes, bar in
-            if let free = lanes.firstIndex(where: { $0.last.map { $0.range.end <= bar.range.start } ?? true }) { lanes[free].append(bar) } else { lanes.append([bar]) }
+    // MARK: More rows than fit
+
+    private func all(_ rows: Int) -> CGFloat { max(CGFloat(rows) * Self.step - (Self.step - Self.height), 0) }
+
+    /// The video needs the room more. Half a row shows that there are more.
+    private func room(_ rows: Int) -> CGFloat {
+        let most = editor.panel == nil ? 4 : 2
+        return rows > most ? (CGFloat(most) + 0.5) * Self.step : all(rows)
+    }
+
+    private func extra(_ rows: Int) -> CGFloat { all(rows) - room(rows) }
+
+    private func isScrolling(_ touch: DragGesture.Value) -> Bool {
+        if let finger, finger.start == touch.startLocation { return finger.isScrolling }
+        let extra = extra(bars.count)
+        let isUpOrDown = extra > 0 && abs(touch.translation.height) > abs(touch.translation.width)
+        finger = (touch.startLocation, isUpOrDown, min(scrolled, extra))
+        return isUpOrDown
+    }
+
+    private var scroll: some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .global).onChanged { touch in
+            guard isScrolling(touch), let finger else { return }
+            scrolled = min(max(finger.from - touch.translation.height, 0), extra(bars.count))
         }
     }
 
@@ -111,7 +153,7 @@ struct Lanes: View {
         .accessibilityAdjustableAction { change(bar, .all, by: $0 == .increment ? 0.5 : -0.5) }
         .accessibilityAction(named: "Longer") { change(bar, .end, by: 0.5) }
         .accessibilityAction(named: "Shorter") { change(bar, .end, by: -0.5) }
-        .accessibilityIdentifier("\(editor.lanes == .sounds ? "sound" : editor.lanes == .texts ? "text" : "clip")-\(bar.title)")
+        .accessibilityIdentifier("\(bar.id.kind)-\(bar.title)")
     }
 
     private func wave(_ file: Insert.File, from: Double, length: Double, _ colour: Color) -> some View {
@@ -144,11 +186,12 @@ struct Lanes: View {
     private func drag(_ bar: Bar, _ change: Change) -> some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .global)
             .onChanged { touch in
+                if change == .all, isScrolling(touch) { return }
                 if moved == nil { editor.player.pause(); if !editor.isHeld(bar.id) { editor.hold(bar.id) } }
                 moved = (bar.id, change, Double(touch.translation.width / max(width, 1)) * whole)
             }
             .onEnded { _ in
-                let by = moved?.by ?? 0
+                guard let by = moved?.by else { return }
                 moved = nil
                 self.change(bar, change, by: by)
             }
@@ -178,7 +221,7 @@ struct Lanes: View {
             let by = min(max(by, -min(bar.file == nil ? start : from, start)), end - start - 0.3)
             return (start + by, end, bar.file == nil ? 0 : from + by)
         case .end:
-            let longest = bar.file?.duration.map { $0.seconds - from } ?? 120
+            let longest = bar.file?.duration.map { $0.seconds - from } ?? whole
             return (start, min(max(end + by, start + 0.3), min(start + longest, whole)), from)
         }
     }
