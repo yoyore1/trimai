@@ -30,7 +30,10 @@ private final class BundleMark {}
     @Test func someoneNewIsOfferedTheTrial() async throws {
         let plans = await open()
         #expect(plans.shelf == .ready && plans.plan == .none)
-        #expect(plans.price == "$9.99" && plans.period == "month")
+        #expect(plans.choices == [.week, .month, .year] && plans.choice == .month)
+        #expect(plans.price == "$9.99" && plans.rate(of: .year) == "$79.99 a year" && plans.yearSaving == 33)
+        // Only the month comes with a trial.
+        #expect(plans.trialDays(of: .week) == nil && plans.trialDays(of: .year) == nil)
         #expect(plans.canStartTrial && plans.trialDays == 3)
     }
 
@@ -47,16 +50,16 @@ private final class BundleMark {}
         #expect(await plans.buy() == .bought)
         let transaction = try #require(store.allTransactions().first)
         try store.disableAutoRenewForTransaction(identifier: transaction.identifier)
-        await plans.refresh()
-        #expect(plans.plan.status == .cancelled && plans.plan.isUsable(at: Date()))
+        try await eventually("Cancelling never arrived") { plans.plan.status == .cancelled }
+        #expect(plans.plan.isUsable(at: Date()))
     }
 
     @Test func anExpiredPlanCantStartAnotherTrial() async throws {
         let plans = await open()
         #expect(await plans.buy() == .bought)
         try store.expireSubscription(productIdentifier: product)
-        await plans.refresh()
-        #expect(plans.plan.status == .expired && !plans.plan.isUsable(at: Date()))
+        try await eventually("The plan never ended") { plans.plan.status == .expired }
+        #expect(!plans.plan.isUsable(at: Date()))
         #expect(!plans.canStartTrial && plans.trialDays == nil && plans.shelf == .ready)
     }
 
@@ -104,8 +107,19 @@ private final class BundleMark {}
         #expect(await plans.buy() == .bought)
         let transaction = try #require(store.allTransactions().first)
         try store.refundTransaction(identifier: transaction.identifier)
-        await plans.refresh()
-        #expect(!plans.plan.isUsable(at: Date()))
+        try await eventually("The refund never arrived") { !plans.plan.isUsable(at: Date()) }
+    }
+
+    @Test func aWeekAndAYearHaveTheirOwnMinutes() async throws {
+        let plans = await open()
+        for (length, minutes) in [(PlanLength.week, PlanStore.terms.weeklyMinutes), (.year, PlanStore.terms.monthlyMinutes)] {
+            store.clearTransactions()
+            plans.choice = length
+            #expect(await plans.buy() == .bought)
+            try await eventually("The \(length.rawValue) didn’t open") { plans.plan.length == length && plans.plan.isUsable(at: Date()) }
+            #expect(!plans.plan.isTrial)
+            #expect(plans.plan.allowance(PlanStore.terms, at: Date())?.limit == .seconds(Int64(minutes) * 60))
+        }
     }
 
     // MARK: Minutes

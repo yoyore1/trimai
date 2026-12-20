@@ -6,10 +6,13 @@ DEVELOPMENT_TEAM = YOURTEAMID
 
 // How many minutes of footage the plan includes.
 // TRIM_TRIAL_MINUTES = 10
+// TRIM_WEEKLY_MINUTES = 25
 // TRIM_MONTHLY_MINUTES = 100
 
-// Only once the subscription exists in App Store Connect. The pretend store in TestStore knows the stand-in product alone.
+// Only once the subscriptions exist in App Store Connect. The pretend store in TestStore knows the stand-in products alone.
+// TRIM_PLAN_WEEK_ID = com.yourcompany.trimai.weekly
 // TRIM_PLAN_PRODUCT_ID = com.yourcompany.trimai.monthly
+// TRIM_PLAN_YEAR_ID = com.yourcompany.trimai.yearly
 
 // The App Store won't accept the app without a privacy policy.
 // TRIM_PRIVACY_URL = https:/$()/example.com/privacy

@@ -84,10 +84,12 @@
 ## Plan and minutes
 
 - Only the App Store decides who has a plan, what it costs and who gets a trial.
+- There are three plans: a week, a month and a year. The month is picked first and is the only one with a trial. Four would make choosing harder.
+- A year is paid for once, but its minutes start again every month. Otherwise somebody could use them all in January.
 - The same footage is counted once, however often it's imported, retried or edited. Failed work gives its minutes back.
 - Minutes are counted on the phone. Keeping them in step between two phones needs a server.
 - Test builds without a product to sell let footage through and say so in Profile. Release builds never do.
-- Payments are set aside for now, at the owner's request. Their tests have their own check, which nothing else runs, and Xcode doesn't use the pretend store unless it's switched on. That way unfinished payments can't get in the way of trying real videos.
+- The payment tests have their own check, which nothing else runs, because GitHub's Macs can't load the pretend store, and Xcode doesn't use the pretend store unless it's switched on. That way unfinished payments can't get in the way of trying real videos.
 
 ## First run
 

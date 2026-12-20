@@ -11,8 +11,8 @@
 #   scripts/check.sh large      with large text
 #   scripts/check.sh old        the same on the oldest Xcode the app supports, 16.2
 #   scripts/check.sh phone      an unsigned build for a real iPhone, which scripts/install-newer.sh signs and installs
-#   scripts/check.sh payments   buying, trials and minutes against a pretend App Store. Set aside for now, and still
-#                               failing, so nothing else runs it. See PROGRESS.md
+#   scripts/check.sh payments   buying, trials and minutes against a pretend App Store. It passes on a Mac of your own and
+#                               fails on GitHub's, so nothing else runs it. See PROGRESS.md
 #
 # Results go to CheckResults/, which Git ignores.
 set -uo pipefail

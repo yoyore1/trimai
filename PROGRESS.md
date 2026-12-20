@@ -1,8 +1,8 @@
 # Progress
 
-Last updated 19 December 2026. Read this first, then PLAN.md and DECISIONS.md.
+Last updated 20 December 2026. Read this first, then PLAN.md and DECISIONS.md.
 
-M0 to M4 are built, and the app is ready to try on a Mac simulator or an iPhone. README.md has the steps. Payments are the exception: the screens and the code exist, but their tests fail, and the owner asked to leave them for now. M5 and M6 haven't been started, also on the owner's instruction.
+M0 to M4 are built, and the app is ready to try on a Mac simulator or an iPhone. README.md has the steps. Payments have their screens, their code and passing tests, but nothing is on sale yet: see Payments below. M5 and M6 haven't been started, also on the owner's instruction.
 
 ## The first real video, 19 December 2026
 
@@ -191,7 +191,7 @@ Everything here ran on [GitHub's Macs, run 50439826566](https://github.com/yoyor
 | `app`: library and first cut from a generated video, the coffee revision from start to finish, and its two saved videos opened and inspected | Passed |
 | `screens`: first launch, all four demonstrations, coming back halfway, empty Studio, script and rehearsal, Ask Pip, cuts, Profile | Passed, 7 walkthroughs |
 | `dark`, `small`, `large`: the same screens in dark mode, on an iPhone SE with Reduce Motion, and with large text | Passed, 6 walkthroughs each |
-| `payments`: buying, trials, refunds and minutes | Fails. Set aside, and left out of the runs |
+| `payments`: buying, trials, refunds and minutes | All 15 pass on the owner's Mac. They fail on GitHub's, so its runs leave them out |
 
 Saved files match the preview frame for frame at every join, and sound stays with the picture.
 
@@ -220,9 +220,11 @@ A computer voice read the coffee script with a broken-off line and a “wait”,
 | Purchases | Set aside. See below |
 | The sample video | It's a silent stand-in until the real one is filmed. GitHub's Macs draw a plain one |
 
-## Payments, set aside
+## Payments
 
-The pretend App Store never loads its product on GitHub's Macs (`SKInternalErrorDomain` 3), so every test that buys something fails. It isn't known whether the fault is in the app, the tests or that simulator. `scripts/check.sh payments` runs them. Builds from Xcode have nothing to sell, so they let every video through and say so in Profile. Release builds need a working plan before they cut anything new.
+There are three plans: a week, a month with a free trial, and a year whose minutes start again every month. On 20 December all 15 payment tests passed on the owner's Mac with Xcode 16.2, against the pretend App Store: buying, the trial, cancelling, running out, a refund, a parent's approval, restoring and the minutes. They still fail on GitHub's Macs, where that store never loads its products (`SKInternalErrorDomain` 3), so the fault is there and not in the app.
+
+Not done yet: the app's page and its plans at Apple, a real purchase in Apple's test environment, and connecting RevenueCat. Until then, builds on the owner's iPhone have nothing to sell, so they let every video through and say so in Profile. Release builds need a working plan before they cut anything new.
 
 ## Known limits
 

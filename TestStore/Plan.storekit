@@ -2,10 +2,10 @@
   "identifier" : "7A1D0001",
   "nonRenewingSubscriptions" : [
 
-  ],
+],
   "products" : [
 
-  ],
+],
   "settings" : {
     "_failTransactionsEnabled" : false,
     "_locale" : "en_US",
@@ -17,16 +17,16 @@
       "id" : "7A1D0002",
       "localizations" : [
 
-      ],
+],
       "name" : "TrimAI Pro",
       "subscriptions" : [
         {
           "adHocOffers" : [
 
-          ],
+],
           "codeOffers" : [
 
-          ],
+],
           "displayPrice" : "9.99",
           "familyShareable" : false,
           "groupNumber" : 1,
@@ -51,7 +51,61 @@
           "type" : "RecurringSubscription",
           "winbackOffers" : [
 
-          ]
+]
+        },
+        {
+          "adHocOffers" : [
+
+],
+          "codeOffers" : [
+
+],
+          "displayPrice" : "3.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "7A1D0005",
+          "localizations" : [
+            {
+              "description" : "Stand-in for testing. Nothing is charged.",
+              "displayName" : "TrimAI Pro",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.example.trimai.weekly",
+          "recurringSubscriptionPeriod" : "P1W",
+          "referenceName" : "TrimAI Pro weekly",
+          "subscriptionGroupID" : "7A1D0002",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+]
+        },
+        {
+          "adHocOffers" : [
+
+],
+          "codeOffers" : [
+
+],
+          "displayPrice" : "79.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "7A1D0006",
+          "localizations" : [
+            {
+              "description" : "Stand-in for testing. Nothing is charged.",
+              "displayName" : "TrimAI Pro",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.example.trimai.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "TrimAI Pro yearly",
+          "subscriptionGroupID" : "7A1D0002",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+]
         }
       ]
     }

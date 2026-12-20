@@ -9,30 +9,38 @@ final class PlanStore {
     enum Shelf: Equatable { case loading, ready, unavailable }
 
     /// Minutes of footage, from the build settings. They change together with the product in App Store Connect.
-    static let terms = PlanTerms(trialMinutes: setting("TrimTrialMinutes"), monthlyMinutes: setting("TrimMonthlyMinutes"))
+    static let terms = PlanTerms(trialMinutes: setting("TrimTrialMinutes"), weeklyMinutes: setting("TrimWeeklyMinutes"),
+                                 monthlyMinutes: setting("TrimMonthlyMinutes"))
 
     private static func setting(_ key: String) -> Int { Int(Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "") ?? 0 }
 
     private(set) var shelf = Shelf.loading
-    private(set) var product: Product?
+    private var products: [PlanLength: Product] = [:]
+    /// The one they have picked on the offer. The month, until they say otherwise.
+    var choice = PlanLength.month
     private(set) var plan: Plan
     /// Apple decides this, once per person.
     private(set) var canStartTrial = false
     /// Waiting for a parent or the bank to approve.
     private(set) var isWaitingForApproval = false
 
-    private let productID: String
+    private let productIDs: [String]
     private let saved: StoredValue<Plan>
     @ObservationIgnored private var updates: Task<Void, Never>?
+    @ObservationIgnored private var changes: Task<Void, Never>?
 
     init(storage: Storage, productID: String? = nil) {
-        self.productID = productID ?? Bundle.main.object(forInfoDictionaryKey: "TrimPlanProductID") as? String ?? ""
+        let all = ["TrimPlanWeekID", "TrimPlanProductID", "TrimPlanYearID"].compactMap { Bundle.main.object(forInfoDictionaryKey: $0) as? String }
+        productIDs = productID.map { [$0] } ?? all.filter { !$0.isEmpty }
         saved = StoredValue(url: storage.root.appending(path: "plan.json"))
         // The last known plan covers being offline. Its end date still counts.
         plan = saved.load() ?? .none
     }
 
-    deinit { updates?.cancel() }
+    deinit {
+        updates?.cancel()
+        changes?.cancel()
+    }
 
     func start() async {
         updates = updates ?? Task { [weak self] in
@@ -41,22 +49,30 @@ final class PlanStore {
                 await self?.refresh()
             }
         }
+        // Cancelling, running out and refunds don't count as a purchase, so they arrive separately.
+        changes = changes ?? Task { [weak self] in
+            for await _ in Product.SubscriptionInfo.Status.updates { await self?.refresh() }
+        }
         await refresh()
     }
 
     func refresh() async {
-        if product == nil {
-            product = try? await Product.products(for: [productID]).first
-            shelf = product == nil ? .unavailable : .ready
+        if products.count < productIDs.count {
+            for product in (try? await Product.products(for: productIDs)) ?? [] {
+                if let length = Self.length(of: product) { products[length] = product }
+            }
+            shelf = products.isEmpty ? .unavailable : .ready
+            if products[choice] == nil, let first = choices.first { choice = first }
         }
+        // They are all in one group, so any of them knows about the plan and the trial.
         guard let subscription = product?.subscription else { return }
-        if subscription.introductoryOffer?.paymentMode == .freeTrial {
-            canStartTrial = await subscription.isEligibleForIntroOffer
-        } else {
-            canStartTrial = false
-        }
+        let isNew = await subscription.isEligibleForIntroOffer
+        canStartTrial = isNew && products.values.contains { Self.hasTrial($0) }
         guard let statuses = try? await subscription.status else { return }
-        let found = statuses.compactMap(Self.plan(from:))
+        let found = statuses.compactMap { status in
+            let bought = products.first { $0.value.id == status.transaction.unsafePayloadValue.productID }?.key
+            return Self.plan(from: status, length: bought)
+        }
         plan = found.first { $0.isUsable(at: Date()) } ?? found.first ?? .none
         if plan.isUsable(at: Date()) { isWaitingForApproval = false }
         try? saved.save(plan)
@@ -91,11 +107,11 @@ final class PlanStore {
         return plan.isUsable(at: Date())
     }
 
-    nonisolated static func plan(from status: Product.SubscriptionInfo.Status) -> Plan? {
+    private nonisolated static func plan(from status: Product.SubscriptionInfo.Status, length: PlanLength?) -> Plan? {
         guard case .verified(let transaction) = status.transaction, case .verified(let renewal) = status.renewalInfo else { return nil }
         let isTrial = if #available(iOS 17.2, *) { transaction.offer?.type == .introductory } else { transaction.offerType == .introductory }
         func plan(_ status: Plan.Status, until end: Date?) -> Plan {
-            Plan(status: status, isTrial: isTrial, periodStart: transaction.purchaseDate, periodEnd: end)
+            Plan(status: status, isTrial: isTrial, length: length, periodStart: transaction.purchaseDate, periodEnd: end)
         }
         switch status.state {
         case .subscribed: return plan(renewal.willAutoRenew ? .active : .cancelled, until: transaction.expirationDate)
@@ -108,23 +124,40 @@ final class PlanStore {
 
     // MARK: Words for the offer
 
-    var price: String? { product?.displayPrice }
+    /// What there is to choose from, shortest first.
+    var choices: [PlanLength] { PlanLength.allCases.filter { products[$0] != nil } }
+    private var product: Product? { products[choice] }
 
-    /// "month", for "$9.99 a month".
-    var period: String? {
-        guard let period = product?.subscription?.subscriptionPeriod else { return nil }
-        let unit = switch period.unit {
-        case .day: "day"
-        case .week: "week"
-        case .month: "month"
-        case .year: "year"
-        @unknown default: "period"
-        }
-        return period.value == 1 ? unit : "\(period.value) \(unit)s"
+    var price: String? { price(of: choice) }
+    func price(of length: PlanLength) -> String? { products[length]?.displayPrice }
+
+    /// "$9.99 a month".
+    func rate(of length: PlanLength) -> String? { price(of: length).map { "\($0) a \(length.rawValue)" } }
+
+    /// How much less a year costs than twelve months, rounded down. Nil when it isn't less.
+    var yearSaving: Int? {
+        guard let year = products[.year]?.price, let month = products[.month]?.price, month > 0 else { return nil }
+        let share = Int(((1 - year / (month * 12)) * 100 as NSDecimalNumber).doubleValue)
+        return share > 0 ? share : nil
     }
 
-    var trialDays: Int? {
-        guard canStartTrial, let offer = product?.subscription?.introductoryOffer else { return nil }
+    private nonisolated static func length(of product: Product) -> PlanLength? {
+        guard let period = product.subscription?.subscriptionPeriod else { return nil }
+        return switch (period.unit, period.value) {
+        case (.week, 1), (.day, 7): .week
+        case (.month, 1): .month
+        case (.year, 1), (.month, 12): .year
+        default: nil
+        }
+    }
+
+    private nonisolated static func hasTrial(_ product: Product) -> Bool { product.subscription?.introductoryOffer?.paymentMode == .freeTrial }
+
+    /// For the one they picked.
+    var trialDays: Int? { trialDays(of: choice) }
+
+    func trialDays(of length: PlanLength) -> Int? {
+        guard canStartTrial, let product = products[length], Self.hasTrial(product), let offer = product.subscription?.introductoryOffer else { return nil }
         let days = switch offer.period.unit {
         case .day: 1
         case .week: 7

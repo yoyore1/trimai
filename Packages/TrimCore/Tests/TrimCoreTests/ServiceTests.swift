@@ -63,7 +63,7 @@ import Testing
 
 @Suite("Minutes and plans") struct UsageTests {
     /// Stand-in limits, the same as in Config/Base.xcconfig.
-    let terms = PlanTerms(trialMinutes: 10, monthlyMinutes: 100)
+    let terms = PlanTerms(trialMinutes: 10, weeklyMinutes: 25, monthlyMinutes: 100)
     let start = Date(timeIntervalSince1970: 1_000_000)
     var trial: Plan { Plan(status: .active, isTrial: true, periodStart: start, periodEnd: start.addingTimeInterval(3 * 86400)) }
     func clip(_ name: String, minutes: Int64, from: Int64 = 0) -> SourceSpan {
@@ -87,6 +87,28 @@ import Testing
         #expect(throws: UsageError.self) {
             try ledger.reserve("e", spans: [clip("long", minutes: 11)], allowance: allowance, now: start)
         }
+    }
+
+    @Test func everyLengthHasItsOwnMinutes() throws {
+        func allowance(_ length: PlanLength?, days: Double, isTrial: Bool = false) -> Allowance? {
+            Plan(status: .active, isTrial: isTrial, length: length, periodStart: start, periodEnd: start.addingTimeInterval(366 * 86400))
+                .allowance(terms, at: start.addingTimeInterval(days * 86400))
+        }
+        #expect(allowance(.week, days: 1) == Allowance(limit: .seconds(25 * 60), since: start))
+        #expect(allowance(.month, days: 1) == Allowance(limit: .seconds(100 * 60), since: start))
+        #expect(allowance(nil, days: 1) == allowance(.month, days: 1))
+        #expect(allowance(.year, days: 1, isTrial: true) == Allowance(limit: .seconds(10 * 60), since: start))
+        // A year starts again every month, not once.
+        #expect(allowance(.year, days: 1) == Allowance(limit: .seconds(100 * 60), since: start))
+        let later = try #require(allowance(.year, days: 100))
+        #expect(later.limit == .seconds(100 * 60))
+        #expect(later.since > start.addingTimeInterval(88 * 86400) && later.since <= start.addingTimeInterval(100 * 86400))
+    }
+
+    @Test func aPlanNotedDownBeforeThereWasAChoiceStillOpens() throws {
+        let old = #"{"status":"active","isTrial":false,"periodStart":0,"periodEnd":1000}"#
+        let plan = try JSONDecoder().decode(Plan.self, from: Data(old.utf8))
+        #expect(plan.length == nil && plan.status == .active)
     }
 
     @Test func sameFootageCountsOnce() throws {

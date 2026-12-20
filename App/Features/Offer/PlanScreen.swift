@@ -55,7 +55,7 @@ struct PlanScreen: View {
         guard app.checksPlan else { return "This test build has nothing to sell, so plan checks are off." }
         let plan = app.plans.plan
         let end = plan.periodEnd?.formatted(.dateTime.day().month(.wide)) ?? "soon"
-        let rate = app.plans.price.map { "\($0) a \(app.plans.period ?? "month")" }
+        let rate = app.plans.rate(of: plan.length ?? .month)
         switch plan.status {
         case .none: return "You don’t have a plan yet."
         case .active where !isUsable: return "Connect to the internet so the App Store can confirm your plan."

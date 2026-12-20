@@ -3,13 +3,21 @@ import Foundation
 /// What the plan includes, in minutes of footage.
 public struct PlanTerms: Hashable, Sendable {
     public let trialMinutes: Int
+    public let weeklyMinutes: Int
+    /// For the month and for every month of the year.
     public let monthlyMinutes: Int
 
-    public init(trialMinutes: Int, monthlyMinutes: Int) {
+    public init(trialMinutes: Int, weeklyMinutes: Int, monthlyMinutes: Int) {
         self.trialMinutes = trialMinutes
+        self.weeklyMinutes = weeklyMinutes
         self.monthlyMinutes = monthlyMinutes
     }
+
+    public func minutes(for length: PlanLength) -> Int { length == .week ? weeklyMinutes : monthlyMinutes }
 }
+
+/// How long one payment lasts.
+public enum PlanLength: String, Codable, CaseIterable, Sendable { case week, month, year }
 
 /// The plan as the App Store last reported it.
 public struct Plan: Hashable, Codable, Sendable {
@@ -26,10 +34,13 @@ public struct Plan: Hashable, Codable, Sendable {
     public let isTrial: Bool
     public let periodStart: Date?
     public let periodEnd: Date?
+    /// Nil in plans noted down before there was a choice. Those were all months.
+    public let length: PlanLength?
 
-    public init(status: Status, isTrial: Bool = false, periodStart: Date? = nil, periodEnd: Date? = nil) {
+    public init(status: Status, isTrial: Bool = false, length: PlanLength? = nil, periodStart: Date? = nil, periodEnd: Date? = nil) {
         self.status = status
         self.isTrial = isTrial
+        self.length = length
         self.periodStart = periodStart
         self.periodEnd = periodEnd
     }
@@ -47,8 +58,16 @@ public struct Plan: Hashable, Codable, Sendable {
 
     public func allowance(_ terms: PlanTerms, at date: Date) -> Allowance? {
         guard isUsable(at: date), let periodStart else { return nil }
-        let minutes = isTrial ? terms.trialMinutes : terms.monthlyMinutes
-        return Allowance(limit: .seconds(Int64(minutes) * 60), since: periodStart)
+        let minutes = isTrial ? terms.trialMinutes : terms.minutes(for: length ?? .month)
+        let since = length == .year && !isTrial ? Self.monthStart(in: periodStart, at: date) : periodStart
+        return Allowance(limit: .seconds(Int64(minutes) * 60), since: since)
+    }
+
+    /// A year is paid for at once, but its minutes start again every month, on the day it was bought.
+    private static func monthStart(in periodStart: Date, at date: Date) -> Date {
+        let calendar = Calendar(identifier: .gregorian)
+        let months = calendar.dateComponents([.month], from: periodStart, to: date).month ?? 0
+        return calendar.date(byAdding: .month, value: max(months, 0), to: periodStart) ?? periodStart
     }
 }
 

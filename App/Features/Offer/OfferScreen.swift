@@ -134,6 +134,7 @@ struct OfferScreen: View {
                     terms("The App Store can’t be reached, so there’s no price to show and nothing to buy yet.")
                     main("Try again") { work { await app.plans.refresh(); return nil } }
                 case .ready:
+                    if app.plans.choices.count > 1 { PlanPicker(plans: app.plans).disabled(isWorking).padding(.bottom, 10) }
                     Text(price).trimType(.body).foregroundStyle(Palette.text).multilineTextAlignment(.center).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("offer-terms")
                     Button { isExplaining = true } label: { Text(limits).underline() }.buttonStyle(LinkStyle(colour: Palette.dim))
@@ -162,7 +163,7 @@ struct OfferScreen: View {
         .buttonStyle(PrimaryButtonStyle(height: 57)).disabled(isWorking).accessibilityIdentifier("offer-button")
     }
 
-    private var rate: String { "\(app.plans.price ?? "") a \(app.plans.period ?? "month")" }
+    private var rate: String { app.plans.rate(of: app.plans.choice) ?? "" }
 
     private var price: AttributedString {
         let text: String
@@ -177,8 +178,9 @@ struct OfferScreen: View {
 
     private var limits: String {
         let terms = PlanStore.terms
-        let monthly = "\(terms.monthlyMinutes) min of new footage a \(app.plans.period ?? "month")"
-        return app.plans.trialDays == nil ? monthly : "\(terms.trialMinutes) min free, then \(monthly)"
+        let length = app.plans.choice
+        let regular = "\(terms.minutes(for: length)) min of new footage a \(length == .week ? "week" : "month")"
+        return app.plans.trialDays == nil ? regular : "\(terms.trialMinutes) min free, then \(regular)"
     }
 
     private func buy() {
@@ -198,6 +200,44 @@ struct OfferScreen: View {
             message = await job()
             isWorking = false
         }
+    }
+}
+
+/// Week, month or year, side by side. The full price is always the biggest thing on each.
+private struct PlanPicker: View {
+    let plans: PlanStore
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        row { ForEach(plans.choices, id: \.self, content: card) }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func card(_ length: PlanLength) -> some View {
+        let isPicked = plans.choice == length
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button {
+            Feedback.send(.choice)
+            plans.choice = length
+        } label: {
+            VStack(spacing: 2) {
+                Text(length.rawValue.capitalized).trimType(.smallBold).foregroundStyle(Palette.dim)
+                Text(plans.price(of: length) ?? "").trimType(.bodyBold).foregroundStyle(Palette.text)
+                if let note = note(length) { Text(note).trimType(.small).foregroundStyle(Palette.action) }
+            }
+            .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 66, maxHeight: .infinity)
+            .background(Palette.card, in: shape)
+            .overlay { shape.strokeBorder(isPicked ? Palette.apricot : Palette.soft, lineWidth: isPicked ? 2.5 : 1) }
+        }
+        .buttonStyle(.press).accessibilityElement(children: .combine).accessibilityAddTraits(isPicked ? .isSelected : [])
+        .accessibilityIdentifier("plan-\(length.rawValue)")
+    }
+
+    private func note(_ length: PlanLength) -> String? {
+        if let days = plans.trialDays(of: length) { return "\(TimeText.count(days, "day")) free" }
+        return length == .year ? plans.yearSaving.map { "Save \($0)%" } : nil
     }
 }
 

@@ -3,9 +3,12 @@
 TRIM_BUNDLE_ID = com.example.trimai
 DEVELOPMENT_TEAM =
 
-// The plan. The price comes from the App Store, or from TestStore/Plan.storekit on a simulator.
+// The plan, by the week, month or year. The price comes from the App Store, or from TestStore/Plan.storekit on a simulator.
+TRIM_PLAN_WEEK_ID = com.example.trimai.weekly
 TRIM_PLAN_PRODUCT_ID = com.example.trimai.monthly
+TRIM_PLAN_YEAR_ID = com.example.trimai.yearly
 TRIM_TRIAL_MINUTES = 10
+TRIM_WEEKLY_MINUTES = 25
 TRIM_MONTHLY_MINUTES = 100
 
 // $() keeps the two slashes from starting a comment.

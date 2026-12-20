@@ -22,12 +22,18 @@
 	<string>$(TRIM_MONTHLY_MINUTES)</string>
 	<key>TrimPlanProductID</key>
 	<string>$(TRIM_PLAN_PRODUCT_ID)</string>
+	<key>TrimPlanWeekID</key>
+	<string>$(TRIM_PLAN_WEEK_ID)</string>
+	<key>TrimPlanYearID</key>
+	<string>$(TRIM_PLAN_YEAR_ID)</string>
 	<key>TrimPrivacyURL</key>
 	<string>$(TRIM_PRIVACY_URL)</string>
 	<key>TrimTermsURL</key>
 	<string>$(TRIM_TERMS_URL)</string>
 	<key>TrimTrialMinutes</key>
 	<string>$(TRIM_TRIAL_MINUTES)</string>
+	<key>TrimWeeklyMinutes</key>
+	<string>$(TRIM_WEEKLY_MINUTES)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>DMSans_400Regular.ttf</string>
