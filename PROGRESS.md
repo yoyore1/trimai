@@ -122,6 +122,29 @@ The voice cleaner was measured on the owner's own recordings, on the Mac: the lo
 
 **Not proven.** How the cleaned voice sounds to a person, adding a real photo or clip from Photos, and all of this on a real iPhone.
 
+## The owner's list
+
+Built on 19 December, after the fuller editor. Everything can be undone, and older projects open as they were.
+
+- **Quality on Export.** 1080p (Recommended), 4K when the footage was filmed in 4K, or a smaller 720p file, each with a rough size.
+- **Shape.** 9:16, 16:9, 4:5, 1:1 or as filmed, with a drag to choose what stays in the frame.
+- **On top.** A photo or clip can sit on part of the picture. Drag and pinch it, or drag text, right on the video. Lines show where TikTok's buttons go while something is dragged.
+- **Light.** Auto adjust, then Brightness, Contrast and Warmth, for the whole video or one part. When a video is clearly dark, Pip asks once.
+- **Sound row.** A voiceover, a sound file, or the sound of a video from Photos. It gets quieter while someone talks.
+- **Film another hook.** Cue offers it after filming, and Hooks has a button for it. The creator sees which lines the new hook replaces and can mark more or fewer.
+- **Hold and drag on the strip**, one tip for Words, and "Speaking" on the screen before a cut starts.
+- **First questions.** TikTok Shop is in the first one, the second is clearer, the third is calmer, and Pip hops.
+
+**Proven, on a Mac and simulated iPhones.** Screen tests go through shapes, light, dragging, sounds, hooks, moving a part and quality. One films a video and then a second hook with a pretend camera, and follows both into the editor. Engine tests check that every line after a new hook stays exactly the same.
+
+**Not proven.** A real voiceover, filming a hook with a real camera, 4K on an iPhone, bringing in a real video as a hook, and how good the file sizes on Export are. The test report now notes the real size beside the estimate.
+
+**Found while testing.**
+
+- Playing the video while a voiceover was being recorded could have silenced the recording. Fixed.
+- `scripts/check.sh` made a new simulated iPhone SE on every run, because it read the brackets in the name as a pattern. Fixed.
+- On this Mac the sound system had stopped answering, so previews stood still at 0:00, even for a plain clip, and Apple's own sound player failed the same way. It isn't the app.
+
 ## Pauses that flow
 
 After that cut the owner asked for pauses that flow better. Three things changed, all in how a chosen line is joined to the next. Which lines stay is untouched.

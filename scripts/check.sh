@@ -62,7 +62,7 @@ setup() {
 
 # The newest simulator with this name. Makes one when the Mac only has newer phones.
 simulator() {
-  local found; found="$(xcrun simctl list devices available | grep -E "^ +$1 \(" | tail -1 | grep -oE "[0-9A-F-]{36}")"
+  local found; found="$(xcrun simctl list devices available | grep -F "    $1 (" | tail -1 | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")"
   [ -n "$found" ] || found="$(xcrun simctl create "$1" "$1" 2>/dev/null)"
   echo "$found"
 }
@@ -145,6 +145,7 @@ screens() {
   say "Every screen on simulator $id"
   prepare "$id" || return
   run "$id" "Walkthrough" TrimAIUITests/FirstRunTests TrimAIUITests/ScreenTests
+  run "$id" "Looks" TrimAIUITests/LookTests
 }
 
 # look <phone> <name> <text size> <light or dark> <reduce motion>
@@ -157,6 +158,7 @@ look() {
   xcrun simctl spawn "$id" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$5"
   # xcodebuild hands this to the tests without the TEST_RUNNER_ part.
   TEST_RUNNER_TRIM_REDUCE_MOTION="$5" run "$id" "$2" TrimAIUITests/CoffeeTests TrimAIUITests/FirstRunTests/testTheWholeFirstRun TrimAIUITests/ScreenTests
+  TEST_RUNNER_TRIM_REDUCE_MOTION="$5" run "$id" "$2-Looks" TrimAIUITests/LookTests
 }
 dark() { look "iPhone 17 Pro Max" Dark large dark NO; }
 small() { look "iPhone SE (3rd generation)" Small large light YES; }

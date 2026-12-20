@@ -202,7 +202,7 @@ struct VoiceoverSheet: View {
                 .accessibilityLabel(isRecording ? "Stop recording" : "Start recording").accessibilityIdentifier("record-voice")
             }
         }
-        .interactiveDismissDisabled(isRecording)
+        .interactiveDismissDisabled(isRecording || voice.phase == .finishing)
         .onAppear {
             start = editor.player.time >= editor.timeline.duration.seconds - 0.5 ? 0 : editor.player.time
             player.load(editor.plan(for: editor.state), at: start)

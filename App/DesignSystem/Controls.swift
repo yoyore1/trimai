@@ -183,6 +183,35 @@ struct RowLabel<Trailing: View>: View {
     }
 }
 
+/// A row with a menu at its end. With very large text the menu goes underneath, so neither gets squashed.
+struct MenuRow<Choices: View>: View {
+    let token: Token
+    let title: String
+    let detail: String
+    /// What is chosen now.
+    let choice: String
+    var id = ""
+    @ViewBuilder let choices: Choices
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let isStacked = textSize.isAccessibilitySize
+        let layout = isStacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+        layout {
+            RowLabel(token: token, title: title, detail: detail) { EmptyView() }
+            Menu { choices } label: {
+                HStack(spacing: 6) {
+                    Text(choice).trimType(.bodyBold, size: 15).lineLimit(2).multilineTextAlignment(isStacked ? .leading : .trailing)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Palette.action).frame(minWidth: 44, minHeight: 44, alignment: isStacked ? .leading : .trailing)
+            }
+            .layoutPriority(1).accessibilityLabel(title).accessibilityValue(choice).accessibilityIdentifier(id)
+        }
+        .rowLine()
+    }
+}
+
 /// A row that opens something.
 struct ActionRow: View {
     let token: Token?
@@ -305,9 +334,10 @@ struct ChoiceGrid<Value: Hashable, Sample: View>: View {
     @Binding var selection: Value
     var smallest: CGFloat = 96
     @ViewBuilder let sample: (Value) -> Sample
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: smallest), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? smallest * 1.5 : smallest), spacing: 8)], spacing: 8) {
             ForEach(options, id: \.0) { value, title in
                 let isOn = selection == value
                 Button {

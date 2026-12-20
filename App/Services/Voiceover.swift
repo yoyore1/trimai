@@ -16,9 +16,12 @@ final class Voiceover {
     private(set) var start = 0.0
 
     func record(over player: CutPlayer, from start: Double) async {
-        guard phase != .recording, phase != .starting else { return }
+        guard phase != .recording, phase != .starting, phase != .finishing else { return }
         phase = .starting
-        guard await AVAudioApplication.requestRecordPermission() else { return phase = .refused }
+        let isAllowed = await AVAudioApplication.requestRecordPermission()
+        // The page may have been closed while the iPhone was asking. Nothing may record after that.
+        guard phase == .starting else { return }
+        guard isAllowed else { return phase = .refused }
         let file = FileManager.default.temporaryDirectory.appending(path: "voiceover-\(UUID().uuidString).m4a")
         do {
             CutPlayer.isMicrophoneInUse = true

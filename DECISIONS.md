@@ -27,10 +27,17 @@
 - Tapping the strip picks up a part. It used to play the join, but an editor is for changing things, and the play button is right above it.
 - Splitting never changes the recording, only how the cut names its parts. Both halves of a quiet moment count as one thing to check.
 - Text and clips hold on to a moment in the recording, not a time in the video. They move with it, and hide when it's cut.
-- An added clip is silent and the voice carries on. It covers the picture only.
+- An added clip is silent and the voice carries on. It covers the picture, or sits on top of part of it.
 - A cleaned voice is a separate copy made on the phone, lined up with the recording to the sample. It can be thrown away and made again.
 - New videos start with the voice cleaned up, because most people film in noisy rooms. Older projects keep the sound they had.
-- No effects, stickers, transitions or music library. The owner wants the editor simple.
+- No effects, stickers, transitions, filter packs or music library. The owner wants the editor simple. Music rights are a problem in paid ads, so people bring their own sound.
+- 1080p is the recommended quality. 4K shows only when the footage was filmed in 4K. No frame rate, bitrate or file type to choose.
+- Upright footage in a wide shape keeps its whole picture over a blurred copy. Filling the screen is one tap away.
+- Pip never changes the light by himself, because it can change the colour of skin or a product. When a video is clearly dark he asks once.
+- Added sound gets quieter by itself while someone talks. The filmed voice stays joined to its picture.
+- TikTok's guide lines show only while something is being dragged, and are never in the saved video.
+- A new hook replaces the first sentence and nothing else, unless the creator marks more lines. Whole sentences only. What it replaces is hidden, not deleted. On screen it's always a "hook", never an "opening".
+- The language is never guessed. It comes from Preferences and can be changed for one video. English is the only one tested.
 
 ## Brief
 
@@ -42,7 +49,7 @@
 - Pip follows a set of everyday commands on the phone. In the owner's test build, an AI model answers what the phone isn't sure about. It can only use edits the app already has, and only on lines that are in the cut.
 - The phone's own Pip asks when two things fit, and never picks a line to drop by itself. The online one may pick lines, because that's what "less rambling" asks for, so every line is listed and can be kept.
 - Every change is shown before it's applied. Protected lines are never cut, and the first line only goes when someone asks.
-- Choosing between filmed openings always stays on the phone, because the online Pip only sees the lines in the cut.
+- Choosing between filmed hooks always stays on the phone, because the online Pip only sees the lines in the cut.
 
 ## Media
 

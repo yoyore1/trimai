@@ -9,8 +9,14 @@ enum TestClip {
     static let fps = 30
     static let bits = 10
 
+    /// Everything the tests make. It goes when they're done, or a few hundred runs fill the disk.
+    private static let root: URL = {
+        atexit { try? FileManager.default.removeItem(at: TestClip.root) }
+        return FileManager.default.temporaryDirectory.appendingPathComponent("trim-tests-\(UUID().uuidString)", isDirectory: true)
+    }()
+
     static var folder: URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("trim-tests-\(UUID().uuidString)", isDirectory: true)
+        let url = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }

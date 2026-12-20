@@ -101,7 +101,7 @@ private struct EditorContent: View {
             CircleButton(symbol: "arrow.uturn.forward", label: "Redo", look: .plain) { editor.redo() }
                 .disabled(!editor.project.version.canRedo).opacity(editor.project.version.canRedo ? 1 : 0.35)
             Button { editor.app.path.append(.export(editor.project.id)) } label: {
-                Text("Export").trimType(.bodyBold).foregroundStyle(Palette.onApricot).padding(.horizontal, 16).frame(minHeight: 40)
+                Text("Export").trimType(.bodyBold).lineLimit(1).fixedSize().foregroundStyle(Palette.onApricot).padding(.horizontal, 16).frame(minHeight: 40)
                     .background(Palette.apricot, in: .rect(cornerRadius: 14, style: .continuous)).frame(minHeight: 44)
             }
             .buttonStyle(.press).disabled(!editor.missing.isEmpty).accessibilityIdentifier("export")
@@ -214,6 +214,8 @@ private struct EditorContent: View {
             Button { editor.compare(false) } label: { Pill(text: "Pip’s cut", isOn: !editor.isComparing) }
                 .buttonStyle(.press).accessibilityAddTraits(editor.isComparing ? [] : .isSelected)
         }
+        // One row has to hold all of it, so past this size the words would be cut off.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     @ViewBuilder private var tools: some View {

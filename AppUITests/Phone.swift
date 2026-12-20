@@ -72,6 +72,8 @@ import XCTest
     func flip(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         let row = app.switches.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 12), "There’s no “\(title)” switch", file: file, line: line)
+        // Half a row on screen counts as there, but its middle may not be.
+        for _ in 0..<4 where !app.frame.insetBy(dx: 0, dy: 30).contains(row.frame) { app.swipeUp(velocity: .slow) }
         let before = row.value as? String
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         settle(0.5)

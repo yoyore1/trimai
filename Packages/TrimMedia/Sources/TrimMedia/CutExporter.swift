@@ -50,9 +50,15 @@ public enum CutExporter {
         } else {
             try FileManager.default.moveItem(at: temporary, to: destination)
         }
+        // The sizes on Export are estimates. This is what tells us how good they are.
+        let bytes = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let guess = quality.bytesPerSecond * plan.duration.seconds
+        TestNotes.add("  Saved \(Int(cut.size.width)) by \(Int(cut.size.height)), \(Self.megabytes(Double(bytes))) MB. Export said about \(Self.megabytes(guess)) MB")
         progress(1)
         return ExportedFile(url: destination, duration: plan.duration, size: cut.size)
     }
+
+    private static func megabytes(_ bytes: Double) -> String { String(format: "%.1f", bytes / 1_000_000) }
 
     static func exact(_ seconds: Double) -> String { String(format: "%.3f", seconds) }
 

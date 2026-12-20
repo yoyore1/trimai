@@ -73,23 +73,12 @@ struct LanguageRow: View {
     @State private var languages: [Locale] = []
 
     var body: some View {
-        HStack {
-            RowLabel(token: Token("waveform"), title: title, detail: detail) { EmptyView() }
-            Menu {
-                Picker(title, selection: $selection) {
-                    Text(automatic).tag(String?.none)
-                    ForEach(languages, id: \.identifier) { Text(Self.name($0)).tag(Optional($0.identifier)) }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(selection.map { Self.name(Locale(identifier: $0)) } ?? automatic).trimType(.bodyBold, size: 15).lineLimit(2).multilineTextAlignment(.trailing)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold))
-                }
-                .foregroundStyle(Palette.action).frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+        MenuRow(token: Token("waveform"), title: title, detail: detail, choice: selection.map { Self.name(Locale(identifier: $0)) } ?? automatic) {
+            Picker(title, selection: $selection) {
+                Text(automatic).tag(String?.none)
+                ForEach(languages, id: \.identifier) { Text(Self.name($0)).tag(Optional($0.identifier)) }
             }
-            .layoutPriority(1).accessibilityLabel(title).accessibilityValue(selection.map { Self.name(Locale(identifier: $0)) } ?? automatic)
         }
-        .rowLine()
         .task { languages = await Task.detached { await DeviceListener.languages() }.value }
     }
 

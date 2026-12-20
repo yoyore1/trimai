@@ -76,24 +76,16 @@ struct ExportScreen: View {
     @ViewBuilder private func qualityRow(_ project: ProjectDocument) -> some View {
         if offered.count > 1 {
             ListBox {
-                HStack {
-                    RowLabel(token: Token("sparkles.tv"), title: "Quality", detail: "\(quality == .standard ? "Recommended · about" : "About") \(megabytes(quality, project))") { EmptyView() }
-                    Menu {
-                        Picker("Quality", selection: Binding { quality } set: { quality = $0; wantsAnother = true }) {
-                            ForEach(offered.reversed(), id: \.quality) { choice in
-                                Text(name(choice.quality, choice.size)).tag(choice.quality)
-                            }
+                MenuRow(token: Token("sparkles.tv"), title: "Quality",
+                        detail: "\(quality == .standard ? "Recommended · about" : "About") \(megabytes(quality, project))",
+                        choice: offered.first { $0.quality == quality }.map { short($0.quality, $0.size) } ?? "", id: "quality") {
+                    Picker("Quality", selection: Binding { quality } set: { quality = $0; wantsAnother = true }) {
+                        ForEach(offered.reversed(), id: \.quality) { choice in
+                            Text(name(choice.quality, choice.size)).tag(choice.quality)
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(offered.first { $0.quality == quality }.map { short($0.quality, $0.size) } ?? "").trimType(.bodyBold)
-                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold))
-                        }
-                        .foregroundStyle(Palette.action).frame(minWidth: 44, minHeight: 44).fixedSize()
                     }
-                    .disabled(isRendering).accessibilityLabel("Quality").accessibilityIdentifier("quality")
                 }
-                .rowLine()
+                .disabled(isRendering)
             }
         }
     }
