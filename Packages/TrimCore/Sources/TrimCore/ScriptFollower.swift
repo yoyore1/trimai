@@ -26,8 +26,30 @@ public struct ScriptFollower: Hashable, Sendable {
         }
     }
 
-    /// Splits at line breaks and sentence ends, so each line is short enough to read near the lens.
-    public static func lines(of script: String) -> [String] {
+    private static let longestLine = 12
+    private static let turns: Set<String> = ["and", "but", "so", "because", "then", "or", "when", "which", "while", "if"]
+
+    /// Splits at line breaks and sentence ends, and then whatever is still too long to read near the lens in one look.
+    public static func lines(of script: String) -> [String] { sentences(of: script).flatMap(short) }
+
+    /// Breaks a long sentence where somebody would breathe: after a comma, or before a word like "and". Otherwise into even parts.
+    private static func short(_ line: String) -> [String] {
+        var rest = line.split(whereSeparator: \.isWhitespace).map(String.init)[...]
+        guard rest.count > longestLine else { return [line] }
+        var result: [String] = []
+        while rest.count > longestLine {
+            let places = Array(4...min(longestLine, rest.count - 3))
+            let even = Int((Double(rest.count) / (Double(rest.count) / 9).rounded(.up)).rounded(.up))
+            func nearest(_ fits: (Int) -> Bool) -> Int? { places.filter(fits).min { abs($0 - even) < abs($1 - even) } }
+            let words = Array(rest)
+            let cut = nearest { ",;:–—".contains(words[$0 - 1].last ?? " ") } ?? nearest { turns.contains(words[$0].lowercased()) } ?? min(max(even, 4), places.last!)
+            result.append(words[..<cut].joined(separator: " "))
+            rest = rest.dropFirst(cut)
+        }
+        return result + [rest.joined(separator: " ")]
+    }
+
+    private static func sentences(of script: String) -> [String] {
         var result: [String] = []
         var current = ""
         func flush() {

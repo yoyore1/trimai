@@ -41,17 +41,46 @@ public struct Light: Hashable, Codable, Sendable {
     public var brightness: Int
     public var contrast: Int
     public var warmth: Int
+    public var highlights: Int
+    public var shadows: Int
+    public var saturation: Int
 
-    public init(brightness: Int = 0, contrast: Int = 0, warmth: Int = 0) {
+    public init(brightness: Int = 0, contrast: Int = 0, warmth: Int = 0, highlights: Int = 0, shadows: Int = 0, saturation: Int = 0) {
         (self.brightness, self.contrast, self.warmth) = (brightness, contrast, warmth)
+        (self.highlights, self.shadows, self.saturation) = (highlights, shadows, saturation)
+    }
+
+    private enum CodingKeys: String, CodingKey { case brightness, contrast, warmth, highlights, shadows, saturation }
+
+    public init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        func later(_ key: CodingKeys) throws -> Int { try saved.decodeIfPresent(Int.self, forKey: key) ?? 0 }
+        self.init(brightness: try saved.decode(Int.self, forKey: .brightness), contrast: try saved.decode(Int.self, forKey: .contrast),
+                  warmth: try saved.decode(Int.self, forKey: .warmth), highlights: try later(.highlights), shadows: try later(.shadows), saturation: try later(.saturation))
+    }
+
+    /// The last three came later. They're only written when they're used, so a project saved before stays exactly the same.
+    public func encode(to encoder: any Encoder) throws {
+        var saved = encoder.container(keyedBy: CodingKeys.self)
+        try saved.encode(brightness, forKey: .brightness)
+        try saved.encode(contrast, forKey: .contrast)
+        try saved.encode(warmth, forKey: .warmth)
+        for (key, value) in [(CodingKeys.highlights, highlights), (.shadows, shadows), (.saturation, saturation)] where value != 0 { try saved.encode(value, forKey: key) }
     }
 
     public static let asFilmed = Light()
-    var isValid: Bool { [brightness, contrast, warmth].allSatisfy(Self.limits.contains) }
+    var isValid: Bool { [brightness, contrast, warmth, highlights, shadows, saturation].allSatisfy(Self.limits.contains) }
 
     /// Brightness bends the middle tones, so white walls and black hair stay where they are.
     public var gamma: Double { pow(2, -Double(brightness) / 100) }
     public var contrastFactor: Double { 1 + Double(contrast) / 200 }
+    /// None at all is grey.
+    public var saturationFactor: Double { 1 + Double(saturation) / 100 }
+    /// A gentle curve through black and white, written as x, x² and x³. Shadows bend it a third of the way up, highlights two thirds.
+    public var curve: (Double, Double, Double) {
+        let (low, high) = (Double(shadows) / 100 * 0.9, Double(highlights) / 100 * 0.9)
+        return (1 + low, high - 2 * low, low - high)
+    }
 }
 
 /// What was measured in some frames. All from 0 to 1.
@@ -97,6 +126,8 @@ public struct Spot: Hashable, Codable, Sendable {
 
     public init(x: Int, y: Int) { (self.x, self.y) = (min(max(x, 0), 1000), min(max(y, 0), 1000)) }
     var isValid: Bool { (0...1000).contains(x) && (0...1000).contains(y) }
+    /// Where a copy goes. Near the bottom it goes up instead.
+    var beside: Spot { Spot(x: x, y: y > 780 ? y - 100 : y + 100) }
 }
 
 /// Where a photo or clip sits on top of the video.

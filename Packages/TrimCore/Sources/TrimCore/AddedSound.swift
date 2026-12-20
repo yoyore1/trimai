@@ -67,6 +67,14 @@ extension EditState {
 }
 
 extension Placed where Item == AddedSound {
+    /// A copy that plays right after this one, or at the same time when the video ends too soon for that.
+    public func duplicate(in state: EditState, of material: SourceMaterial) -> AddedSound {
+        let timeline = state.timeline(in: material)
+        let hasRoom = timeline.duration - range.end >= .milliseconds(500)
+        let next = hasRoom ? timeline.sourceTime(at: range.end).map { SourcePoint(asset: $0.asset, time: $0.time) } : nil
+        return AddedSound(title: item.title, kind: item.kind, file: item.file, from: item.from, at: next ?? item.at, length: item.length, volume: item.volume)
+    }
+
     /// Music steps back while somebody talks, and ends softly. A voiceover keeps its own level.
     public func levels(talking: [MediaRange]) -> [SoundLevel] {
         let full = Double(item.volume) / 100

@@ -272,6 +272,87 @@ extension ProjectDocument {
         try project.validate()
     }
 
+    /// "Hello guys" became "Hey guys", and the line after it was said again in the new hook.
+    @Test(arguments: [
+        ("Hello guys. What's new here, it's your host. Today I try this serum.", "Hey guys. What's new here, it's your host."),
+        ("Hello guys, what's new here? It's your host. Today I try this serum.", "Hey guys, what's new here? It's your host."),
+        ("Hello guys, how are you? What's new here, it's your host. Today I try this serum.", "Hey guys whats new here everyone its your host."),
+        ("Hello guys, what's new here? It's your host and today I try this serum.", "Hey guys, what's new here? It's your host."),
+    ]) func aLineTheNewHookSaysItselfPlaysOnce(old: String, new: String) throws {
+        var project = try chat(old)
+        let before = project.timeline
+        let (asset, segments) = film(new)
+        let id = try project.addHook(asset, segments: segments)
+        try project.apply(project.state.using(.filmed(id), in: project.material), summary: "Hook 2")
+        let rest = old.contains("host and") ? "and today I try this serum." : "Today I try this serum."
+        #expect(project.said == "\(new) \(rest) Link is down below.")
+        let copy = try JSONDecoder().decode(ProjectDocument.self, from: JSONEncoder().encode(project))
+        try copy.validate()
+        #expect(copy == project)
+        try project.apply(project.state.using(.first, in: project.material), summary: "Hook 1")
+        #expect(project.timeline == before)
+    }
+
+    @Test func eachHookReplacesItsOwnLines() throws {
+        var project = try chat("I tried this serum today. My cousin got married. It works in days.")
+        let (plain, one) = film("Stop buying serums.", "one"), (long, two) = film("Stop buying serums. My cousin got married.", "two")
+        let first = try project.addHook(plain, segments: one), second = try project.addHook(long, segments: two)
+        try project.apply([.chooseHook(second)], summary: "Longer")
+        #expect(project.said == "Stop buying serums. My cousin got married. It works in days. Link is down below.")
+        try project.apply([.chooseHook(first)], summary: "Shorter")
+        #expect(project.said == "Stop buying serums. My cousin got married. It works in days. Link is down below.")
+        // The creator has the last word, for the hook it's about.
+        try project.apply([.chooseHook(second), .setHookLines([], for: second)], summary: "Keep all")
+        #expect(project.said.hasPrefix("Stop buying serums. My cousin got married. I tried"))
+        try project.apply([.chooseHook(first)], summary: "Shorter")
+        #expect(project.said == "Stop buying serums. My cousin got married. It works in days. Link is down below.")
+        // The same words much later stay, and so does a line that's only a little alike.
+        var other = try chat()
+        let (asset, segments) = film("It works in days. My cousin moved to France.")
+        try other.apply([.chooseHook(try other.addHook(asset, segments: segments))], summary: "x")
+        #expect(other.said.hasSuffix("France. My cousin got married. It works in days. Link is down below."))
+    }
+
+    @Test func copiesStandBesideWhatTheyCameFrom() throws {
+        var project = try chat()
+        let at = SourcePoint(asset: "c", time: .milliseconds(100))
+        let text = TextOverlay(text: "Hi", look: .accent, at: at, scale: 150)
+        let copy = text.duplicate(from: Spot(x: 500, y: 200))
+        #expect(copy.id != text.id && copy.spot == Spot(x: 500, y: 300) && copy.scale == 150 && copy.look == .accent && copy.at == at)
+        #expect(text.duplicate(from: Spot(x: 500, y: 950)).spot!.y < 950)
+        let photo = Insert(file: Insert.File(name: "p.img", duration: nil), at: at, length: .seconds(1), onTop: OnTop())
+        #expect(photo.duplicate().onTop != photo.onTop && photo.duplicate().id != photo.id)
+        try project.apply([.setText(text), .setText(copy), .setInsert(photo), .setInsert(photo.duplicate()), .setAddedSound(song(1))], summary: "Copies")
+        let sound = project.state.placedSounds(in: project.material)[0]
+        let next = sound.duplicate(in: project.state, of: project.material)
+        try project.apply([.setAddedSound(next)], summary: "Copy")
+        let placed = project.state.placedSounds(in: project.material)
+        #expect(placed.count == 2 && abs((placed[1].range.start - sound.range.end).seconds) < 0.01)
+        // Nothing fits after one that lasts to the end.
+        try project.apply([.removeAddedSound(next.id), .setAddedSound(AddedSound(id: sound.item.id, title: "Song", kind: .file, file: sound.item.file, length: .seconds(60)))], summary: "Long")
+        #expect(project.state.placedSounds(in: project.material)[0].duplicate(in: project.state, of: project.material).at == nil)
+        try project.validate()
+    }
+
+    @Test func newLightControlsLeaveOldProjectsAlone() throws {
+        let old = #"{"brightness":30,"contrast":-5,"warmth":0}"#
+        let light = try JSONDecoder().decode(Light.self, from: Data(old.utf8))
+        #expect(light == Light(brightness: 30, contrast: -5))
+        let coder = JSONEncoder()
+        coder.outputFormatting = .sortedKeys
+        #expect(String(decoding: try coder.encode(light), as: UTF8.self) == old)
+        let all = Light(highlights: -40, shadows: 60, saturation: 20)
+        #expect(try JSONDecoder().decode(Light.self, from: coder.encode(all)) == all)
+        var project = try chat()
+        #expect(throws: EditError.self) { try project.apply([.setLight(Light(shadows: 140))], summary: "x") }
+        // Whatever the sliders say, brighter stays brighter, and black and white stay put.
+        for (shadows, highlights) in [(100, 100), (100, -100), (-100, 100), (-100, -100), (60, 0), (0, -60)] {
+            let curve = Light(highlights: highlights, shadows: shadows).curve
+            let tones = stride(from: 0.0, through: 1, by: 0.05).map { curve.0 * $0 + curve.1 * $0 * $0 + curve.2 * $0 * $0 * $0 }
+            #expect(zip(tones, tones.dropFirst()).allSatisfy { $0 < $1 } && tones[0] == 0 && abs(tones.last! - 1) < 0.001)
+        }
+    }
+
     @Test func wordsKeepTheirPlaceAndSize() throws {
         var project = try chat()
         // Nothing new is written until it's used, so older projects keep their fingerprints.

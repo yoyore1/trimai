@@ -14,10 +14,10 @@ struct ShapeSheet: View {
         let footage = player.cut.map { Double($0.footage.width / $0.footage.height) }
         let differs = footage.flatMap { footage in shape.ratio.map { abs($0 - footage) > 0.02 } } ?? false
         let showsWhole = footage.flatMap { footage in shape.ratio.map { (editor.state.framing ?? Framing()).showsWhole(footage, in: $0) } } ?? false
-        SheetPage(title: "Shape") {
+        SheetPage(title: "Aspect ratio") {
             preview(footage, canMove: differs && !showsWhole)
             ChoiceGrid(options: [(.vertical, "9:16"), (.wide, "16:9"), (.portrait, "4:5"), (.square, "1:1"), (.original, "As filmed")],
-                       selection: Binding { shape } set: { editor.apply([.setShape($0)], "Changed the shape", feedback: nil) }, smallest: 60) { icon($0) }
+                       selection: Binding { shape } set: { editor.apply([.setShape($0)], "Changed the aspect ratio", feedback: nil) }, smallest: 60) { icon($0) }
                 .padding(.top, 14)
             Text(Self.about(shape)).trimType(.small).foregroundStyle(Palette.dim).padding(.top, 9).accessibilityIdentifier("about-shape")
             if differs {
@@ -69,7 +69,7 @@ struct ShapeSheet: View {
                 .highPriorityGesture(canMove ? move(footage ?? ratio, in: space.size) : nil)
             }
             .aspectRatio(ratio, contentMode: .fit).frame(height: 270).frame(maxWidth: .infinity)
-            .accessibilityElement().accessibilityLabel("Preview of the shape").accessibilityIdentifier("shape-preview")
+            .accessibilityElement().accessibilityLabel("Preview of the aspect ratio").accessibilityIdentifier("shape-preview")
             .accessibilityAdjustableAction { step in
                 guard canMove, let footage else { return }
                 var next = editor.state.framing ?? Framing()

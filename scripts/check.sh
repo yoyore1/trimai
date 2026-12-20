@@ -38,7 +38,7 @@ packages() {
     # When something hangs, this is the only way to learn where.
     (
       sleep 300
-      for stuck in $(pgrep -f "${name}PackageTests"); do sample "$stuck" 3 -mayDie -file "$results/$name-stuck-$stuck.log"; done
+      for stuck in $(pgrep -f "${name}PackageTests"); do /usr/bin/sample "$stuck" 3 -mayDie -file "$results/$name-stuck-$stuck.log"; done
     ) >/dev/null 2>&1 &
     local watch=$!
     wait $tests

@@ -30,6 +30,7 @@ final class CutPlayer {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var target: Double?
     @ObservationIgnored private var isSeeking = false
+    @ObservationIgnored private var isStale = false
     @ObservationIgnored private var stopsAt: Double?
 
     init(isMuted: Bool = false) {
@@ -64,7 +65,8 @@ final class CutPlayer {
             // Only the look changed, so the same cut carries on.
             isLoading = false
             (self.loop, stopsAt) = (loop, stop)
-            seek(to: time)
+            // Going to where it already is would throw away the new picture.
+            if isSeeking || abs(player.currentTime().seconds - time) > 0.001 { seek(to: time) }
             if play { self.play() }
             return
         }
@@ -95,8 +97,13 @@ final class CutPlayer {
         guard let cut, cut.show(plan) else { return false }
         looks += 1
         // A paused player only draws again when it's given its instructions anew.
-        if player.rate == 0 { player.currentItem?.videoComposition = cut.videoComposition.mutableCopy() as? AVVideoComposition }
+        if isSeeking { isStale = true } else { redraw() }
         return true
+    }
+
+    private func redraw() {
+        isStale = false
+        if player.rate == 0, let cut { player.currentItem?.videoComposition = cut.videoComposition.mutableCopy() as? AVVideoComposition }
     }
 
     /// Text, photos and clips on the picture right now.
@@ -171,8 +178,11 @@ final class CutPlayer {
         target = nil
         player.seek(to: CMTime(seconds: next, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
-                self?.isSeeking = false
-                self?.chase()
+                guard let self else { return }
+                self.isSeeking = false
+                self.chase()
+                // The look changed on the way here.
+                if !self.isSeeking, self.isStale { self.redraw() }
             }
         }
     }

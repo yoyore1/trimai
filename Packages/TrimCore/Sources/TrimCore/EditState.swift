@@ -100,6 +100,8 @@ public struct CaptionSettings: Hashable, Codable, Sendable {
     public var spot: Spot?
     /// What they were pinched to, in percent of their usual size. Nil is 100.
     public var scale: Int?
+    public var font: WordFont?
+    public var colour: Int?
     /// Display corrections. The original transcript is never overwritten.
     public var corrections: [WordID: String] = [:]
     public init() {}
@@ -114,6 +116,8 @@ public struct EditStyle: Hashable, Codable, Sendable {
     public var captionPlacement = CaptionPlacement.bottom
     public var captionSpot: Spot?
     public var captionScale: Int?
+    public var captionFont: WordFont?
+    public var captionColour: Int?
     public init() {}
 }
 
@@ -161,6 +165,7 @@ public struct EditState: Hashable, Codable, Sendable {
             style.captionStyle = captions.style
             style.captionPlacement = captions.placement
             (style.captionSpot, style.captionScale) = (captions.spot, captions.scale)
+            (style.captionFont, style.captionColour) = (captions.font, captions.colour)
             return style
         }
         set {
@@ -170,6 +175,7 @@ public struct EditState: Hashable, Codable, Sendable {
             captions.style = newValue.captionStyle
             captions.placement = newValue.captionPlacement
             (captions.spot, captions.scale) = (newValue.captionSpot, newValue.captionScale)
+            (captions.font, captions.colour) = (newValue.captionFont, newValue.captionColour)
         }
     }
 
@@ -268,6 +274,7 @@ public struct EditState: Hashable, Codable, Sendable {
         try validateExtras(in: material)
         if let spot = captions.spot, !spot.isValid { throw EditError.outOfBounds("place") }
         if let scale = captions.scale, !TextOverlay.scales.contains(scale) { throw EditError.outOfBounds("size") }
+        if let colour = captions.colour, !WordColour.limits.contains(colour) { throw EditError.outOfBounds("color") }
         let words = Set(material.segments.flatMap(\.words).map(\.id))
         for id in captions.corrections.keys where !words.contains(id) { throw EditError.unknownWord(id) }
     }

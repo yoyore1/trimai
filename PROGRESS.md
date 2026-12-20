@@ -127,9 +127,9 @@ The voice cleaner was measured on the owner's own recordings, on the Mac: the lo
 Built on 19 December, after the fuller editor. Everything can be undone, and older projects open as they were.
 
 - **Quality on Export.** 1080p (Recommended), 4K when the footage was filmed in 4K, or a smaller 720p file, each with a rough size.
-- **Shape.** 9:16, 16:9, 4:5, 1:1 or as filmed, with a drag to choose what stays in the frame.
+- **Aspect ratio.** 9:16, 16:9, 4:5, 1:1 or as filmed, with a drag to choose what stays in the frame.
 - **On top.** A photo or clip can sit on part of the picture. Drag and pinch it, or drag text, right on the video. Lines show where TikTok's buttons go while something is dragged.
-- **Light.** Auto adjust, then Brightness, Contrast and Warmth, for the whole video or one part. When a video is clearly dark, Pip asks once.
+- **Adjust.** Auto, Brightness, Contrast, Highlights, Shadows, Saturation and Warmth, for the whole video or one clip. When a video is clearly dark, Pip asks once.
 - **Sound row.** A voiceover, a sound file, or the sound of a video from Photos. It gets quieter while someone talks.
 - **Film another hook.** Cue offers it after filming, and Hooks has a button for it. The creator sees which lines the new hook replaces and can mark more or fewer.
 - **Hold and drag on the strip**, one tip for Words, and "Speaking" on the screen before a cut starts.
@@ -145,6 +145,12 @@ Built on 19 December, after the fuller editor. Everything can be undone, and old
 - A second pair of eyes read the code that simulators can't reach and found ten more bugs, all fixed. The worst: a slow sound import could undo newer edits, an upright hook could turn a wide video upright, closing the page while a hook was being added could lose it, a hook could go to the wrong video, and a phone call during a voiceover left the screen saying "Recording". Most have a test now. The phone call, a full iPhone and the disabled X haven't been tried on a real one.
 - At double speed, about 2 in 100 cuts of iPhone-style footage had a short silence near the start. Apple's mixer didn't always get the sound out of the video in time. Faster clips now read their sound from a file of its own: no gaps in 200 tries. Normal speed never had it.
 - The video tests froze twice on GitHub and passed the third time. Why isn't known yet. The check now saves where a stuck test is waiting. The one freeze on this Mac was a test asking the Mac to speak, and that now gives up after 90 seconds.
+- **Written on 20 December, with the owner testing it by hand.** Seven fonts and any color for added text and captions. Scripts with no full stops split into short lines. "Filming for a brand?" in the + menu. Videos named after their first words. On the home screen: a New video button, Pip moving once, a count of videos saved this week with a goal to pick, and covers that look for the face. In Profile: Delete account, which erases everything, and Log out, in test builds only. Preferences has titles for its choices, and its switches should no longer be cut off.
+  - Passed: the rules and drawing tests, and on the smallest iPhone adding text, its font and color, Adjust with large text, and rehearsing a script.
+  - Not passed yet: the screen tests for Delete account, Log out and caption colors. The first one tapped where the bottom menu is. Nobody has looked at the new home screen.
+- Text, sound and Adjust are changed under the video, which stays on screen and shows every change at once. Text has bars under the strip like sounds do: drag one to move it, drag its ends for how long it stays. Text, sounds, photos and clips on top can be duplicated. Checked on simulated iPhones.
+- A new hook that also says the next line no longer plays that line twice. A hook added before this keeps the lines it had. Tap them in Hooks to change that.
+- "Compare" is now "Original", and "Pip's cut" is "Pip's edit".
 - Captions and added text can be dragged, pinched, or pulled by a corner right on the video. Captions that get big go on to a second row. Checked on simulated iPhones.
 - Erasing a clip or hook that was filmed in the app asks first, because it's the only copy.
 - `scripts/check.sh` made a new simulated iPhone SE on every run, because it read the brackets in the name as a pattern. Fixed.

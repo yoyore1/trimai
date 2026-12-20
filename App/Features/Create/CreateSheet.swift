@@ -63,8 +63,11 @@ struct CreateSheet: View {
                 ActionRow("Teleprompter", detail: app.draft.script == nil ? "Rehearse your script" : "Your script is ready", token: Token(image: "TrimCue", tint: .mint)) {
                     app.leaveSheet { app.path.append(.script) }
                 }
-                ActionRow("Brand brief", detail: app.draft.brief.map { "\(TimeText.count($0.requirements.count, "check")) ready" } ?? "Optional", token: Token(image: "TrimScout", tint: .lilac)) {
-                    app.leaveSheet { app.path.append(.brief) }
+                if filmsForBrands {
+                    ActionRow("Filming for a brand?", detail: app.draft.brief.map { "\(TimeText.count($0.requirements.count, "check")) ready" } ?? "Paste what they asked you to say",
+                              token: Token(image: "TrimScout", tint: .lilac)) {
+                        app.leaveSheet { app.path.append(.brief) }
+                    }
                 }
                 if !app.draft.clips.isEmpty {
                     ActionRow("Carry on where you stopped", detail: TimeText.count(app.draft.clips.count, "clip") + " waiting", token: Token("film.stack", tint: .peach)) {
@@ -80,6 +83,9 @@ struct CreateSheet: View {
             .padding(.top, 12)
         }
     }
+
+    /// Somebody who said they film something else isn't asked. They can still add a brief with their clips.
+    private var filmsForBrands: Bool { app.draft.brief != nil || [nil, .ugc, .mix].contains(app.preferences.film) }
 
     /// Takes survive a closed camera or a crash, so there has to be a way back to them.
     private var recordings: Int { (try? FileManager.default.contentsOfDirectory(atPath: app.storage.recordings.path).count) ?? 0 }

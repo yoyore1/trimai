@@ -19,7 +19,7 @@ struct HooksSheet: View {
                 } else {
                     ScrollView(.horizontal) { HStack(alignment: .top, spacing: 12) { tiles.frame(width: 146) } }.scrollClipDisabled().scrollIndicators(.hidden)
                 }
-                if case .filmed = choice { replaced.padding(.top, 14) }
+                if case .filmed(let id) = choice { replaced(by: id).padding(.top, 14) }
                 if let warning { Notice(text: warning).padding(.top, 12) }
                 Button { use() } label: { Label(title(hooks), systemImage: "square.3.layers.3d") }.buttonStyle(.primary).padding(.top, 14)
                     .disabled(choice == current).accessibilityIdentifier("use-hook")
@@ -109,22 +109,23 @@ struct HooksSheet: View {
 
     // MARK: What a new hook replaces
 
-    private var replaced: some View {
+    private func replaced(by hook: HookID) -> some View {
         let lines = editor.state.hookCandidates(in: editor.material, limit: 5)
-        let marked = editor.state.hooks?.replaced ?? []
-        func isMarked(_ line: HookLine) -> Bool { marked.contains { $0.asset == line.asset && $0.range.overlaps(line.range) } }
+        let marked = editor.state.hooks?.replaced(by: hook) ?? []
+        func same(_ a: HookLine, _ b: HookLine) -> Bool { a.asset == b.asset && a.range.overlaps(b.range) }
+        func isMarked(_ line: HookLine) -> Bool { marked.contains { same($0, line) } }
         return VStack(alignment: .leading, spacing: 8) {
             Text("Your new hook replaces").trimType(.bodyBold).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
             ListBox {
                 ForEach(Array(lines.enumerated()), id: \.element.id) { index, candidate in
                     let isOn = isMarked(candidate.line)
                     Button {
-                        let next = lines.map(\.line).filter { $0 == candidate.line ? !isOn : isMarked($0) }
-                        editor.apply([.setHookLines(next)], "Changed what the hook replaces")
+                        let next = marked.filter { !same($0, candidate.line) } + (isOn ? [] : [candidate.line])
+                        editor.apply([.setHookLines(next, for: hook)], "Changed what the hook replaces")
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(isOn ? Palette.action : Palette.dim).accessibilityHidden(true)
-                            Text(candidate.text).trimType(.body, size: 16).strikethrough(isOn).foregroundStyle(isOn ? Palette.dim : Palette.text)
+                            text(candidate, without: marked.first { same($0, candidate.line) }).trimType(.body, size: 16)
                                 .multilineTextAlignment(.leading).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(minHeight: 50).contentShape(Rectangle())
@@ -135,6 +136,15 @@ struct HooksSheet: View {
             }
             Text("Tap a line to change that. Nothing else is touched.").trimType(.small).foregroundStyle(Palette.dim)
         }
+    }
+
+    /// Only what goes is crossed out. The new hook can end in the middle of an old sentence.
+    private func text(_ candidate: HookCandidate, without line: HookLine?) -> Text {
+        func gone(_ text: String) -> Text { Text(text).strikethrough().foregroundStyle(Palette.dim) }
+        guard let line else { return Text(candidate.text).foregroundStyle(Palette.text) }
+        let rest = candidate.words.drop { line.range.contains($0.range) }
+        guard !rest.isEmpty, rest.count < candidate.words.count else { return gone(candidate.text) }
+        return gone(candidate.words.dropLast(rest.count).map(\.text).joined(separator: " ")) + Text(" " + rest.map(\.text).joined(separator: " ")).foregroundStyle(Palette.text)
     }
 
     // MARK: Using one

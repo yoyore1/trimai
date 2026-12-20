@@ -30,6 +30,8 @@ final class Preferences {
     /// Nobody needs to be told twice.
     var hasSeenWordsTip: Bool { didSet { save(hasSeenWordsTip, "trim.wordsTip") } }
     var film: FilmType? { didSet { save(film?.rawValue, "trim.film") } }
+    /// Videos a week. Nil until somebody sets one here.
+    var weeklyGoal: Int? { didSet { save(weeklyGoal, "trim.weeklyGoal") } }
 
     private let defaults: UserDefaults
 
@@ -51,6 +53,7 @@ final class Preferences {
         hasSeenRetakeTip = flag("trim.retakeTip", false)
         hasSeenWordsTip = defaults.bool(forKey: "trim.wordsTip")
         film = defaults.string(forKey: "trim.film").flatMap(FilmType.init)
+        weeklyGoal = defaults.object(forKey: "trim.weeklyGoal") as? Int
     }
 
     var locale: Locale { language.map(Locale.init(identifier:)) ?? .current }
@@ -68,6 +71,16 @@ final class Preferences {
     var initials: String {
         let parts = name.split(separator: " ").prefix(2).compactMap(\.first)
         return String(parts).uppercased()
+    }
+
+    /// Back to how a new app starts.
+    func reset() {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("trim.") { defaults.removeObject(forKey: key) }
+        let new = Preferences(defaults: defaults)
+        (name, handle, platform, namesFilesWithHandle) = (new.name, new.handle, new.platform, new.namesFilesWithHandle)
+        (hasTouch, hasMotion, appearance, style, language) = (new.hasTouch, new.hasMotion, new.appearance, new.style, new.language)
+        (mirrorsFrontCamera, hasCountdown, scriptSize) = (new.mirrorsFrontCamera, new.hasCountdown, new.scriptSize)
+        (hasSeenRetakeTip, hasSeenWordsTip, film, weeklyGoal) = (new.hasSeenRetakeTip, new.hasSeenWordsTip, new.film, new.weeklyGoal)
     }
 
     private func save(_ value: Any?, _ key: String) { defaults.set(value, forKey: key) }

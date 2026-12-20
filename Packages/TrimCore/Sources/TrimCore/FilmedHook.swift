@@ -7,6 +7,8 @@ public typealias HookID = EntityID<HookTag>
 public struct FilmedHook: Hashable, Codable, Sendable, Identifiable {
     public let id: HookID
     public internal(set) var segments: [SegmentID]
+    /// What this hook replaces, when that's more than the first line because it says some of the next ones itself. Nil follows the other hooks.
+    public internal(set) var replaces: [HookLine]?
 }
 
 /// A line at the start of the video that a new hook would replace. It is hidden while another hook plays, never deleted.
@@ -22,6 +24,9 @@ public struct HookLines: Hashable, Codable, Sendable {
     /// Nil plays the hook the video was filmed with.
     public internal(set) var chosen: HookID?
     public internal(set) var replaced: [HookLine] = []
+
+    /// The lines that are left out while this hook plays.
+    public func replaced(by id: HookID?) -> [HookLine] { filmed.first { $0.id == id }?.replaces ?? replaced }
 }
 
 /// Any hook that can start this video.
@@ -38,6 +43,7 @@ public struct HookCandidate: Hashable, Sendable, Identifiable {
     public let line: HookLine
     public let segmentID: SegmentID
     public let text: String
+    public let words: [Word]
     public var id: MediaRange { line.range }
 }
 
@@ -50,12 +56,13 @@ extension EditState {
     /// What the new hook hides from one moment.
     func hidden(_ segment: SourceSegment, in material: SourceMaterial) -> [MediaRange] {
         guard let hooks, hooks.chosen != nil, filmedHook(with: segment.id) == nil else { return [] }
-        let lines = hooks.replaced.filter { $0.asset == segment.assetID && $0.range.overlaps(segment.range) }.map(\.range)
+        let replaced = hooks.replaced(by: hooks.chosen)
+        let lines = replaced.filter { $0.asset == segment.assetID && $0.range.overlaps(segment.range) }.map(\.range)
         if !lines.isEmpty { return lines }
         // Another take of a replaced line is the same line.
         guard let take = material.take(including: segment.id), let group = material.takeGroup(containing: take) else { return [] }
         let isReplaced = group.takes.contains { other in
-            other != take && material.line(ofTake: other).contains { line in hooks.replaced.contains { $0.asset == line.assetID && $0.range.overlaps(line.range) } }
+            other != take && material.line(ofTake: other).contains { line in replaced.contains { $0.asset == line.assetID && $0.range.overlaps(line.range) } }
         }
         return isReplaced ? [segment.range] : []
     }
@@ -80,13 +87,14 @@ extension EditState {
         if heard.isEmpty {
             // Nobody talks, or the words couldn't be read. Whole parts are the next best thing.
             return state.parts(in: material).dropLast().prefix(limit).compactMap { part in
-                material.segment(part.segmentID).map { HookCandidate(line: HookLine(asset: $0.assetID, range: part.clip.source), segmentID: $0.id, text: $0.title) }
+                material.segment(part.segmentID).map { HookCandidate(line: HookLine(asset: $0.assetID, range: part.clip.source), segmentID: $0.id, text: $0.title, words: []) }
             }
         }
         func start(_ sentence: SpokenSentence) -> MediaTime { timeline.keptWords(in: material).first { sentence.heard.contains($0.word.id) }?.range.start ?? .zero }
         heard = heard.map { (start($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
         return heard.dropLast().prefix(limit).compactMap { sentence in
-            material.segment(sentence.segmentID).map { HookCandidate(line: HookLine(asset: $0.assetID, range: sentence.range), segmentID: $0.id, text: sentence.text) }
+            material.segment(sentence.segmentID).map { HookCandidate(line: HookLine(asset: $0.assetID, range: sentence.range), segmentID: $0.id, text: sentence.text,
+                                                                       words: $0.words.filter { sentence.range.contains($0.range) }) }
         }
     }
 
@@ -101,6 +109,24 @@ extension EditState {
         }
         let isShort = SpokenText.tokens(first.text).count <= 2
         return candidates.prefix(isShort ? 2 : 1).map(\.line)
+    }
+
+    /// What follows the old hook but is also said in the new one. Without this the viewer would hear it twice.
+    func repeated(by segments: [SourceSegment], after replaced: [HookLine], in material: SourceMaterial) -> [HookLine] {
+        let new = SpokenText.tokens(segments.map(\.transcript).joined(separator: " "))
+        let next = hookCandidates(in: material).drop { candidate in replaced.contains { $0.asset == candidate.line.asset && $0.range.overlaps(candidate.line.range) } }
+        var found: [HookLine] = []
+        // Only lines that come straight after the hook. The same words much later are said again on purpose.
+        for candidate in next {
+            let old = SpokenText.tokens(candidate.text)
+            if SpokenText.says(new, old) { found.append(candidate.line); continue }
+            // The new hook can also stop in the middle of an old sentence. Then the rest of that sentence carries on from there.
+            guard let start = SpokenText.handover(from: new, to: candidate.words.map(\.text)), material.takeGroup(containing: material.take(including: candidate.segmentID) ?? candidate.segmentID) == nil else { break }
+            let cut = candidate.words[start - 1].range.end.halfway(to: candidate.words[start].range.start)
+            found.append(HookLine(asset: candidate.line.asset, range: MediaRange(start: candidate.line.range.start, end: cut)))
+            break
+        }
+        return found
     }
 
     /// Every hook there is, in the order it was filmed.
@@ -150,7 +176,10 @@ extension EditState {
 
     /// Brings back one line the new hook had replaced, and leaves the new hook where it is.
     mutating func unhide(_ range: MediaRange, of segment: SourceSegment) {
-        hooks?.replaced.removeAll { $0.asset == segment.assetID && $0.range.overlaps(range) }
+        func isBack(_ line: HookLine) -> Bool { line.asset == segment.assetID && line.range.overlaps(range) }
+        if let index = hooks?.filmed.firstIndex(where: { $0.id == hooks?.chosen && $0.replaces != nil }) {
+            hooks?.filmed[index].replaces?.removeAll(where: isBack)
+        } else { hooks?.replaced.removeAll(where: isBack) }
     }
 
     func validateHooks(in material: SourceMaterial) throws {
@@ -159,7 +188,7 @@ extension EditState {
         guard Set(segments).count == segments.count, Set(hooks.filmed.map(\.id)).count == hooks.filmed.count else { throw EditError.invalidProject("A hook is there twice") }
         for id in segments where material.segment(id) == nil { throw EditError.unknownSegment(id) }
         if let chosen = hooks.chosen, !hooks.filmed.contains(where: { $0.id == chosen }) { throw EditError.unknownHook }
-        for line in hooks.replaced {
+        for line in hooks.replaced + hooks.filmed.flatMap({ $0.replaces ?? [] }) {
             guard let asset = material.asset(line.asset), line.range.isValid, line.range.end <= asset.duration else { throw EditError.outOfBounds("hook") }
             let words = material.segments.filter { $0.assetID == line.asset }.flatMap(\.words)
             if let word = words.first(where: { $0.range.overlaps(line.range) && !line.range.contains($0.range) }) { throw EditError.cutsThroughWord(word.id) }
@@ -183,6 +212,9 @@ extension ProjectDocument {
                 let lines = state.suggestedHook(in: material)
                 state.hooks?.replaced = lines
             }
+            let replaced = state.hooks?.replaced ?? []
+            let repeated = state.repeated(by: segments, after: replaced, in: material)
+            if !repeated.isEmpty, let index = state.hooks?.filmed.firstIndex(where: { $0.id == id }) { state.hooks?.filmed[index].replaces = replaced + repeated }
         }
         return id
     }

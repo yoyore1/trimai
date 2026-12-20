@@ -50,7 +50,7 @@ struct TextArtist: Sendable {
         guard let context = CGContext(data: nil, width: Int(canvas.width), height: Int(canvas.height), bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         if text.look == .plain {
-            context.setShadow(offset: CGSize(width: 0, height: -3 * unit), blur: 14 * unit, color: CaptionArtist.ink.copy(alpha: 0.9)!)
+            context.setShadow(offset: CGSize(width: 0, height: -3 * unit), blur: 14 * unit, color: CaptionArtist.edge(text.letters).copy(alpha: 0.9)!)
         } else {
             context.setFillColor(text.look == .card ? CaptionArtist.paper : CaptionArtist.apricot)
             context.addPath(CGPath(roundedRect: box, cornerWidth: 26 * unit, cornerHeight: 26 * unit, transform: nil))
@@ -79,7 +79,7 @@ struct TextArtist: Sendable {
     }
 
     private func layout(_ text: TextOverlay, _ fontSize: CGFloat, _ widest: CGFloat) -> (setter: CTFramesetter, size: CGSize, isBroken: Bool) {
-        let font = CTFontCreateWithName(fontName as CFString, fontSize, nil)
+        let font = CTFontCreateWithName((text.font?.name ?? fontName) as CFString, fontSize, nil)
         var (centred, spacing) = (CTTextAlignment.center, fontSize * 1.12)
         let style = withUnsafePointer(to: &centred) { centred in
             withUnsafePointer(to: &spacing) { spacing in
@@ -94,7 +94,7 @@ struct TextArtist: Sendable {
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTKernAttributeName as String): -0.02 * fontSize,
             NSAttributedString.Key(kCTParagraphStyleAttributeName as String): style,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): text.look == .plain ? CaptionArtist.paper : CaptionArtist.ink,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CaptionArtist.colour(text.letters),
         ]
         let setter = CTFramesetterCreateWithAttributedString(NSAttributedString(string: text.text, attributes: attributes))
         let found = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(), nil, CGSize(width: widest, height: .greatestFiniteMagnitude), nil)

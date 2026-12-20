@@ -18,6 +18,8 @@ public enum EditOperation: Hashable, Sendable {
     case setCaptionPlacement(CaptionPlacement)
     /// Where the creator put them, and their size in percent. Nil is the usual.
     case setCaptionSpot(Spot?, scale: Int?)
+    /// Nil is the usual font or colour.
+    case setCaptionLetters(font: WordFont?, colour: Int?)
     /// Divides a moment in two, so each half can be cut, moved or zoomed by itself.
     case split(SegmentID, at: MediaTime)
     /// Nil follows the speed of the whole video.
@@ -50,7 +52,8 @@ public enum EditOperation: Hashable, Sendable {
     /// Nil goes back to the hook the video was filmed with.
     case chooseHook(HookID?)
     /// The lines a new hook replaces.
-    case setHookLines([HookLine])
+    /// Without a hook, every hook replaces the same lines.
+    case setHookLines([HookLine], for: HookID? = nil)
 }
 
 public enum EditOrigin: Sendable {
@@ -180,6 +183,7 @@ extension EditState {
         case .setCaptions(let isOn): captions.isOn = isOn
         case .setCaptionStyle(let style): captions.style = style
         case .setCaptionPlacement(let placement): (captions.placement, captions.spot) = (placement, nil)
+        case .setCaptionLetters(let font, let colour): (captions.font, captions.colour) = (font == .clean ? nil : font, colour)
         case .setCaptionSpot(let spot, let scale): (captions.spot, captions.scale) = (spot, scale == 100 ? nil : scale)
 
         case .split: preconditionFailure("A split changes the footage list, so applying(_:) handles it")
@@ -276,10 +280,14 @@ extension EditState {
             guard origin != .automatic else { throw EditError.manualOnly("chooseHook") }
             try chooseHook(id)
 
-        case .setHookLines(let lines):
+        case .setHookLines(let lines, let id):
             guard origin == .creator else { throw EditError.manualOnly("setHookLines") }
             guard hooks != nil else { throw EditError.unknownHook }
-            hooks?.replaced = lines.sorted { ($0.asset, $0.range.start) < ($1.asset, $1.range.start) }
+            let sorted = lines.sorted { ($0.asset, $0.range.start) < ($1.asset, $1.range.start) }
+            if let id, let index = hooks?.filmed.firstIndex(where: { $0.id == id && $0.replaces != nil }) { hooks?.filmed[index].replaces = sorted } else {
+                hooks?.replaced = sorted
+                if id == nil { for index in (hooks?.filmed ?? []).indices { hooks?.filmed[index].replaces = nil } }
+            }
 
         case .unlock(let id):
             guard origin == .creator else { throw EditError.manualOnly("unlock") }

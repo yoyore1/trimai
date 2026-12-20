@@ -50,6 +50,8 @@ final class FramePainter: @unchecked Sendable {
         let look: TextOverlay.Look
         let size: TextOverlay.Size
         let scale: Int?
+        let font: WordFont?
+        let letters: Int
     }
 
     init(plan: RenderPlan, pieces: [Piece], photos: [Photo], layers: [InsertID: Layer], size: CGSize, font: String) {
@@ -63,7 +65,8 @@ final class FramePainter: @unchecked Sendable {
         lock.withLock {
             guard plan.hasSameFootage(as: new) else { return false }
             if new.captions != plan.captions || new.captionStyle != plan.captionStyle || new.captionPlacement != plan.captionPlacement
-                || new.captionSpot != plan.captionSpot || new.captionScale != plan.captionScale {
+                || new.captionSpot != plan.captionSpot || new.captionScale != plan.captionScale || new.captionFont != plan.captionFont
+                || new.captionColour != plan.captionColour {
                 artist = CaptionArtist(new, size: size, fontName: font)
                 drawn = [:]
             }
@@ -125,11 +128,18 @@ final class FramePainter: @unchecked Sendable {
     static func lit(_ image: CIImage, _ light: Light) -> CIImage {
         var image = image
         if light.brightness != 0 { image = image.applyingFilter("CIGammaAdjust", parameters: ["inputPower": light.gamma]) }
-        if light.contrast != 0 {
-            // Contrast turns around the middle of what is seen, so it's done on the tones as they look.
+        if [light.contrast, light.highlights, light.shadows, light.saturation].contains(where: { $0 != 0 }) {
+            // These work on the tones as they look. Contrast, for one, turns around the middle of what is seen.
             image = image.applyingFilter("CILinearToSRGBToneCurve")
-                .applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: light.contrastFactor])
-                .applyingFilter("CISRGBToneCurveToLinear")
+            if light.highlights != 0 || light.shadows != 0 {
+                let curve = light.curve
+                let line = CIVector(x: 0, y: curve.0, z: curve.1, w: curve.2)
+                image = image.applyingFilter("CIColorClamp").applyingFilter("CIColorPolynomial", parameters: ["inputRedCoefficients": line, "inputGreenCoefficients": line, "inputBlueCoefficients": line])
+            }
+            if light.contrast != 0 || light.saturation != 0 {
+                image = image.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: light.contrastFactor, kCIInputSaturationKey: light.saturationFactor])
+            }
+            image = image.applyingFilter("CISRGBToneCurveToLinear")
         }
         if light.warmth != 0 {
             let share = CGFloat(light.warmth) / 100
@@ -223,7 +233,7 @@ final class FramePainter: @unchecked Sendable {
     }
 
     private func words(of text: TextOverlay) -> TextArtist.Drawing? {
-        let key = TextKey(text: text.text, look: text.look, size: text.size, scale: text.scale)
+        let key = TextKey(text: text.text, look: text.look, size: text.size, scale: text.scale, font: text.font, letters: text.letters)
         return lock.withLock {
             if let ready = written[key] { return ready }
             // A pinch goes through a lot of sizes.

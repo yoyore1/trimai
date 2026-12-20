@@ -14,10 +14,11 @@ public struct CaptionArtist: Sendable {
     let scale: CGFloat
     let size: CGSize
     let fontName: String
+    let letters: Int
 
     init(_ plan: RenderPlan, size: CGSize, fontName: String) {
         (style, placement, spot, scale) = (plan.captionStyle, plan.captionPlacement, plan.captionSpot, CGFloat(plan.captionScale ?? 100) / 100)
-        (self.size, self.fontName) = (size, fontName)
+        (self.size, self.fontName, letters) = (size, plan.captionFont?.name ?? fontName, plan.captionColour)
     }
 
     /// The caption placed on a transparent frame of the video's size.
@@ -57,7 +58,7 @@ public struct CaptionArtist: Sendable {
             context.addPath(CGPath(roundedRect: box, cornerWidth: 20 * unit, cornerHeight: 20 * unit, transform: nil))
             context.fillPath()
         } else {
-            context.setShadow(offset: CGSize(width: 0, height: -3 * unit), blur: 14 * unit, color: Self.ink.copy(alpha: 0.9)!)
+            context.setShadow(offset: CGSize(width: 0, height: -3 * unit), blur: 14 * unit, color: Self.edge(self.letters).copy(alpha: 0.9)!)
         }
         let places = texts.enumerated().map { row, text in
             CGPoint(x: box.minX + padding.width + (width - text.width) / 2, y: box.minY + padding.height + height * CGFloat(texts.count - 1 - row) + text.descent)
@@ -116,11 +117,22 @@ public struct CaptionArtist: Sendable {
         }
     }
 
+    static func colour(_ number: Int) -> CGColor {
+        CGColor(srgbRed: CGFloat(number >> 16 & 0xFF) / 255, green: CGFloat(number >> 8 & 0xFF) / 255, blue: CGFloat(number & 0xFF) / 255, alpha: 1)
+    }
+
+    /// What goes around letters of this colour, so they can be read over anything.
+    static func edge(_ letters: Int) -> CGColor { WordColour.isDark(letters) ? paper : ink }
+
+    /// The word being said has to look different from the others, whatever colour those are.
+    private var spoken: CGColor {
+        let (first, second) = style == .bold ? (0xFFDC3C, WordColour.white) : (WordColour.apricot, WordColour.white)
+        return Self.colour(WordColour.clashes(first, letters) ? second : first)
+    }
+
     static let ink = CGColor(srgbRed: 0x15 / 255, green: 0x16 / 255, blue: 0x1C / 255, alpha: 1)
     static let paper = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
     static let apricot = CGColor(srgbRed: 1, green: 0x87 / 255, blue: 0x48 / 255, alpha: 1)
-
-    private static let yellow = CGColor(srgbRed: 1, green: 0xDC / 255, blue: 0x3C / 255, alpha: 1)
 
     private func shown(_ word: CaptionWord) -> String {
         switch style {
@@ -165,7 +177,7 @@ public struct CaptionArtist: Sendable {
                                                                                     NSAttributedString.Key(kCTKernAttributeName as String): -0.02 * fontSize])) }
             let shown = shown(word)
             if index == activeWord { active = NSRange(location: text.length, length: (shown as NSString).length) }
-            let colour = index != activeWord ? Self.paper : style == .highlight ? Self.apricot : style == .bold ? Self.yellow : Self.ink
+            let colour = index != activeWord ? Self.colour(letters) : style == .marker ? Self.ink : spoken
             var attributes: [NSAttributedString.Key: Any] = [
                 NSAttributedString.Key(kCTFontAttributeName as String): font,
                 NSAttributedString.Key(kCTKernAttributeName as String): -0.02 * fontSize,
@@ -173,7 +185,7 @@ public struct CaptionArtist: Sendable {
             ]
             if let outline {
                 attributes[NSAttributedString.Key(kCTStrokeWidthAttributeName as String)] = outline
-                attributes[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = Self.ink
+                attributes[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = Self.edge(letters)
             }
             text.append(NSAttributedString(string: shown, attributes: attributes))
         }

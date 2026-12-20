@@ -4,16 +4,13 @@ import TrimCore
 struct ProfileScreen: View {
     @Environment(AppModel.self) private var app
     @State private var isEditing = false
+    @State private var isDeleting = false
+    @State private var isLeaving = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Profile").trimType(.screen).foregroundStyle(Palette.text).titleSizeLimit().accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    CircleButton(symbol: "gearshape", label: "Preferences") { app.path.append(.preferences) }
-                }
-                .frame(minHeight: 64)
+                Text("Profile").trimType(.screen).foregroundStyle(Palette.text).titleSizeLimit().accessibilityAddTraits(.isHeader).frame(minHeight: 64)
                 person.padding(.top, 6)
                 PlanCard().padding(.top, 20)
                 SectionTitle("Your studio")
@@ -23,11 +20,40 @@ struct ProfileScreen: View {
                     ActionRow("Storage and recordings", token: Token("internaldrive")) { app.path.append(.storage) }
                     ActionRow("Help and privacy", token: Token("questionmark.circle")) { app.path.append(.help) }
                 }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { leaving }
+                    VStack(spacing: 10) { leaving }
+                }
+                .padding(.top, 18).disabled(app.importing != nil)
             }
             .padding(.horizontal, 20).padding(.bottom, 121)
         }
         .scrollIndicators(.hidden)
         .sheet(isPresented: $isEditing) { PersonSheet() }
+        .confirmationDialog("Delete your account?", isPresented: $isDeleting, titleVisibility: .visible) {
+            Button("Delete everything", role: .destructive) { app.eraseEverything() }
+        } message: {
+            Text("This erases every project, recording and saved video in TrimAI. It can’t be undone. Copies in Photos or Files stay. A plan is cancelled in the App Store.")
+        }
+        .confirmationDialog("Log out?", isPresented: $isLeaving, titleVisibility: .visible) {
+            Button("Log out") { app.logOut() }
+        } message: { Text("Your videos stay on this iPhone.") }
+    }
+
+    @ViewBuilder private var leaving: some View {
+        // There's nothing to log out of until sign-in exists, so people who get the app don't see it yet.
+        #if DEBUG
+        leave("Log out", "rectangle.portrait.and.arrow.right", Palette.text) { isLeaving = true }.accessibilityIdentifier("log-out")
+        #endif
+        leave("Delete account", "trash", Palette.critical) { isDeleting = true }.accessibilityIdentifier("delete-account")
+    }
+
+    private func leave(_ title: String, _ symbol: String, _ colour: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).trimType(.bodyBold, size: 15).lineLimit(1).fixedSize().foregroundStyle(colour)
+                .frame(maxWidth: .infinity, minHeight: 50).background(Palette.card, in: .rect(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.press)
     }
 
     private var saved: Int { app.projects.reduce(0) { $0 + $1.exports.count } }

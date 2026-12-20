@@ -11,6 +11,9 @@ struct PictureTouch: View {
     /// Where TikTok puts its own buttons. Only a video in TikTok's shape has them.
     let showsGuides: Bool
     var tap: () -> Void = {}
+    /// A second tap on what's already held.
+    var again: () -> Void = {}
+    var isTouching: (Bool) -> Void = { _ in }
     /// The new middle, the new size when that changed, and whether the finger has lifted.
     let change: (OnPicture.Item, Spot, Int?, Bool) -> Void
 
@@ -92,6 +95,7 @@ struct PictureTouch: View {
                     grab = find(touch.startLocation, size)
                     guard grab != nil else { return }
                     player.pause()
+                    isTouching(true)
                     held = grab?.item
                     withAnimation(.trimQuick) { isMoving = true }
                 }
@@ -118,7 +122,7 @@ struct PictureTouch: View {
                 if only == nil, let found = find(touch.startLocation, size) {
                     Feedback.send(.choice)
                     player.pause()
-                    held = found.item
+                    if held == found.item { again() } else { held = found.item }
                 } else if only == nil, held != nil { held = nil } else { tap() }
             }
     }
@@ -131,7 +135,7 @@ struct PictureTouch: View {
                     let boxes = player.onPicture
                     grab = boxes.first { $0.item == only ?? held }.map { Grab($0) } ?? find(touch.startLocation, size) ?? (boxes.count == 1 ? Grab(boxes[0]) : nil)
                     withAnimation(.trimQuick) { isMoving = false }
-                    if let grab { held = grab.item; player.pause() }
+                    if let grab { isTouching(true); held = grab.item; player.pause() }
                 }
                 guard let grab else { return }
                 last = (grab.spot, grab.size(times: touch.magnification))
@@ -146,6 +150,7 @@ struct PictureTouch: View {
 
     private func finish() {
         (grab, last, isCentred) = (nil, nil, (false, false))
+        isTouching(false)
         withAnimation(.trimQuick) { isMoving = false }
     }
 }

@@ -36,6 +36,7 @@ The list the owner collected was built on 19 December 2026, and PROGRESS.md says
 
 ## After launch
 
+- Log out only shows in test builds, because there are no accounts. It joins the App Store version together with sign-in, and Delete account then also has to remove the account.
 - Save a version with every hook in one tap. Until then, swap and save one at a time.
 - Work out the language by itself, choosing only between the languages set up on the iPhone, and keep the button to correct it. It needs real clips in other languages first.
 

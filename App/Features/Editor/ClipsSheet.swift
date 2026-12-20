@@ -80,7 +80,7 @@ struct ClipsSheet: View {
     @ViewBuilder private var form: some View {
         let whole = editor.timeline.duration.seconds
         let longest = max(min(draft?.file.duration?.seconds ?? 120, whole, 120), 0.5)
-        if let plan = preview { MiniPlayer(plan: plan, loop: max(0, start - 0.5)...min(start + length + 0.5, whole), height: 250, touch: touch).padding(.bottom, 12) }
+        if let plan = preview { MiniPlayer(plan: plan, start: min(start + 0.3, whole), plays: false, height: 250, touch: touch).padding(.bottom, 12) }
         Segments(options: [(false, "Full screen"), (true, "On top")], selection: Binding { draft?.onTop != nil } set: {
             draft?.onTop = $0 ? OnTop() : nil
             settled = current

@@ -205,7 +205,7 @@ struct RevealScreen: View {
         HStack(spacing: 7) {
             if isCut { Image(systemName: "scissors").font(.system(size: 13, weight: .bold)) }
             else { Circle().fill(Color(hex: 0xFF7543)).frame(width: 8, height: 8).padding(3).background(Color(hex: 0xFF7543).opacity(0.17), in: .circle) }
-            Text(isCut ? "Pip’s cut" : "Raw take").trimType(.smallBold)
+            Text(isCut ? "Pip’s edit" : "Raw take").trimType(.smallBold)
         }
         .foregroundStyle(isCut ? Color(hex: 0xA1F5DD) : .white).padding(.horizontal, 14).frame(minHeight: 35)
         .background(Color(hex: 0x13100F).opacity(0.5), in: .capsule).accessibilityElement(children: .combine)
@@ -254,7 +254,7 @@ struct RevealScreen: View {
     private var clock: some View {
         let saved = Int((reel.length.seconds - cutLength).rounded())
         return HStack {
-            Text(isOver ? "\(saved)s trimmed" : isCut ? "Pip’s cut  \(TimeText.clock(max(0, player.time - rawLength)))" : "Original  \(TimeText.clock(player.time))")
+            Text(isOver ? "\(saved)s trimmed" : isCut ? "Pip’s edit  \(TimeText.clock(max(0, player.time - rawLength)))" : "Original  \(TimeText.clock(player.time))")
             Spacer()
             if isCut {
                 Text(TimeText.clock(reel.length)).strikethrough().opacity(0.7)
@@ -347,7 +347,7 @@ private struct CompareSheet: View {
 
     var body: some View {
         SheetPage(title: "Compare full takes") {
-            Segments(options: [(true, "Original · \(Int(reel.length.seconds.rounded()))s"), (false, "Pip’s cut · \(Int(project.timeline.duration.seconds.rounded()))s")],
+            Segments(options: [(true, "Original · \(Int(reel.length.seconds.rounded()))s"), (false, "Pip’s edit · \(Int(project.timeline.duration.seconds.rounded()))s")],
                      selection: $showsOriginal)
                 .padding(.bottom, 12)
             MiniPlayer(plan: showsOriginal ? RenderPlan.original(of: project, originals: reel.original) : reel.plan(for: project), height: 420)

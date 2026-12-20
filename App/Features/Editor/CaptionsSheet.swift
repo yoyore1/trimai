@@ -21,6 +21,13 @@ struct CaptionsSheet: View {
                 label("Style")
                 ChoiceGrid(options: [(.classic, "Classic"), (.box, "Box"), (.highlight, "Highlight"), (.bold, "Bold"), (.marker, "Marker"), (.word, "One word")],
                            selection: Binding { captions.style } set: { editor.apply([.setCaptionStyle($0)], "Changed the caption style", feedback: nil) }) { CaptionSample(style: $0) }
+                let letters = editor.shown.captions
+                label("Font")
+                FontRow(font: letters.font) { editor.live([.setCaptionLetters(font: $0, colour: letters.colour)], "Changed the caption font") }
+                label("Color")
+                ColourRow(colour: letters.letters, box: letters.style == .box ? WordColour.ink : nil) {
+                    editor.live([.setCaptionLetters(font: letters.font, colour: $0)], "Changed the caption color")
+                }
                 label("Position")
                 // Captions that were dragged or pinched aren't any of these, until one is chosen again.
                 Segments(options: [(CaptionPlacement?.some(.top), "Top"), (.some(.middle), "Middle"), (.some(.bottom), "Bottom")], selection: Binding {

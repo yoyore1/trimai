@@ -36,6 +36,8 @@ struct MiniPlayer: View {
     var start = 0.0
     /// Plays just this stretch, over and over.
     var loop: ClosedRange<Double>?
+    /// While something is being changed it's easier to look at a picture that stands still.
+    var plays = true
     var height: CGFloat = 250
     var isMarked = false
     var touch: Touch?
@@ -64,7 +66,7 @@ struct MiniPlayer: View {
                 picture.overlay {
                     PictureTouch(player: player, held: .constant(touch.item), only: touch.item, showsGuides: plan.shape == .vertical, tap: player.toggle) { _, spot, width, isDone in
                         touch.change(spot, width)
-                        if isDone { player.play() }
+                        if isDone, plays { player.play() }
                     }
                 }
                 .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityAction { player.toggle() }
@@ -77,7 +79,7 @@ struct MiniPlayer: View {
         .onChange(of: Wanted(plan: plan, loop: loop), initial: true) { old, new in
             // A new look carries on from where it is. Anything else starts again.
             if old.loop == new.loop, old != new, player.isReady, player.show(plan) { return }
-            player.load(plan, at: loop?.lowerBound ?? start, play: true, loop: loop)
+            player.load(plan, at: loop?.lowerBound ?? start, play: plays, loop: loop)
         }
         .onDisappear { player.pause() }
     }

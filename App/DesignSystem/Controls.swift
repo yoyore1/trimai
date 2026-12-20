@@ -149,10 +149,15 @@ struct ListBox<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .padding(.top, -1).clipped()
+            .padding(.top, -1).clipShape(TopEdge())
             .padding(.horizontal, 15).padding(.vertical, 3)
             .background(Palette.card, in: .rect(cornerRadius: 22, style: .continuous))
     }
+}
+
+/// Hides the line above the first row. Switches reach a little past the right edge on newer iPhones, so the sides stay open.
+private struct TopEdge: Shape {
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -15, dy: 0)) }
 }
 
 extension View {

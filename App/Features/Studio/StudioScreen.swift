@@ -12,6 +12,7 @@ struct StudioScreen: View {
                 Hero(height: size.hero)
                 if app.isLoaded {
                     if let next = app.upNext {
+                        WeekCard()
                         SectionTitle(title: next.isFinished ? "Keep creating" : "Up next") {
                             if case .project(let project) = next { ProjectOptions(project: project) }
                         }
@@ -78,9 +79,10 @@ private struct Hero: View {
     var body: some View {
         let name = app.preferences.name.split(separator: " ").first.map(String.init) ?? ""
         Button { app.sheet = .create } label: {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 11) {
                 Text(name.isEmpty ? "Ready to film?" : "Hey, \(name)!").trimType(.sheet, size: 26)
-                Text(name.isEmpty ? "Pip’s ready when you are." : "Ready to film?").trimType(.body)
+                Label("New video", systemImage: "plus").trimType(.smallBold).foregroundStyle(.white).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 14).frame(minHeight: 36).background(Palette.ink, in: .capsule)
             }
             .foregroundStyle(Palette.ink)
             .multilineTextAlignment(.leading)
@@ -88,29 +90,27 @@ private struct Hero: View {
             .padding(19).padding(.trailing, 112)
             .background { HeroArt().accessibilityHidden(true) }
             .clipShape(.rect(cornerRadius: 25, style: .continuous))
-            .overlay { pip }
         }
         .buttonStyle(.press)
         .titleSizeLimit()
-        .accessibilityHint("Opens Create")
+        .accessibilityHint("Opens Create").accessibilityIdentifier("new-video")
+        .overlay { pip }
     }
 
     /// Sits on the card and leans out over the top of it.
     private var pip: some View {
         GeometryReader { card in
             let side = min(card.size.width * 0.41, card.size.height * 1.15)
-            Image("TrimPipCoffee").resizable().scaledToFit().frame(width: side, height: side).rotationEffect(.degrees(5))
-                .shadow(color: Color(hex: 0x873711).opacity(0.1), radius: 4, y: 5)
+            PipShow().frame(width: side, height: side)
                 .position(x: card.size.width - side / 2 - 2, y: card.size.height - side / 2 - 2)
         }
-        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
 private struct HeroArt: View {
     var body: some View {
-        LinearGradient(stops: [.init(color: Color(hex: 0xFFE9D0), location: 0), .init(color: Color(hex: 0xFFD8B6), location: 0.6),
-                               .init(color: Color(hex: 0xFFB27E), location: 1)],
+        LinearGradient(stops: [.init(color: Palette.dynamic(0xFFE9D0, 0xE3BE98), location: 0), .init(color: Palette.dynamic(0xFFD8B6, 0xD9A67C), location: 0.6),
+                               .init(color: Palette.dynamic(0xFFB27E, 0xCB8657), location: 1)],
                        startPoint: UnitPoint(x: 0, y: 0.2), endPoint: UnitPoint(x: 1, y: 0.8))
             .overlay {
                 // Drawn on a 170 by 130 grid that fills the right half of the card.
@@ -194,7 +194,7 @@ private struct UpNextCard: View {
     }
 
     private func card(cover: (SourceAsset, MediaTime)?, chip: String, symbol: String, title: String, meta: String) -> some View {
-        FrameImage(url: cover.map { app.original($0.0) }, time: cover?.1 ?? .zero, height: height)
+        FrameImage(url: cover.map { app.original($0.0) }, time: cover?.1 ?? .zero, height: height, findsFace: true)
             .overlay {
                 LinearGradient(stops: [.init(color: .clear, location: 0.38), .init(color: .black.opacity(0.72), location: 1)],
                                startPoint: .top, endPoint: .bottom)

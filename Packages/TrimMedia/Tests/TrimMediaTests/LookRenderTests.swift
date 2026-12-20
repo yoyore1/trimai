@@ -1,4 +1,6 @@
 import AVFoundation
+import CoreImage
+import CoreText
 import ImageIO
 import Testing
 import TrimCore
@@ -133,6 +135,30 @@ import UniformTypeIdentifiers
         try project.apply([.setLight(Light(contrast: 60))], summary: "Contrast")
         let strong = try await picture(RenderPlan(project: project) { _ in clip })
         #expect(strong.brightness(grey.0, grey.1) < before.brightness(grey.0, grey.1) - 5)
+
+        // Shadows lift the dark half more than the bright one, highlights the other way round, and black and white stay.
+        func look(_ light: Light) async throws -> TestClip.Picture {
+            try project.apply([.setLight(light)], summary: "Look")
+            return try await picture(RenderPlan(project: project) { _ in clip })
+        }
+        let start = before.brightness(grey.0, grey.1)
+        for light in [Light(shadows: 100), Light(highlights: 100)] {
+            let shown = try await look(light)
+            #expect(shown.brightness(grey.0, grey.1) > start + 8, "\(light)")
+            #expect(shown.brightness(white.0, white.1) > 245 && shown.brightness(black.0, black.1) < 12, "\(light)")
+        }
+        #expect(try await look(Light(highlights: -100)).brightness(grey.0, grey.1) < start - 8)
+        #expect(try await look(Light(shadows: -100)).brightness(grey.0, grey.1) < start - 8)
+        // The clip is grey, so colour is checked on one plain orange picture.
+        func orange(_ saturation: Int) -> (red: Int, blue: Int) {
+            let paint = CIImage(color: CIColor(red: 0.7, green: 0.45, blue: 0.3, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))
+            var bytes = [UInt8](repeating: 0, count: 4)
+            CIContext().render(FramePainter.lit(paint, Light(saturation: saturation)), toBitmap: &bytes, rowBytes: 4, bounds: CGRect(x: 1, y: 1, width: 1, height: 1),
+                               format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            return (Int(bytes[0]), Int(bytes[2]))
+        }
+        let (none, usual, more) = (orange(-100), orange(0), orange(60))
+        #expect(abs(none.red - none.blue) <= 3 && usual.red - usual.blue > 90 && more.red - more.blue > usual.red - usual.blue + 30)
     }
 
     /// Two parts of one recording with different light stay two pieces, and each has its own.
@@ -262,6 +288,27 @@ import UniformTypeIdentifiers
         #expect(abs(double.image.extent.width / usual.image.extent.width - 2) < 0.15)
         let long = try drawn("Everything in the shop is half price until Sunday", 300)
         #expect(long.image.extent.width <= 1080 + 48 && long.scale < 300 && long.scale > 100)
+    }
+
+    @Test func everyFontAndColourReallyChangesTheLetters() throws {
+        let context = CIContext()
+        func bytes(_ image: CIImage) -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: Int(image.extent.width) * Int(image.extent.height) * 4)
+            context.render(image, toBitmap: &bytes, rowBytes: Int(image.extent.width) * 4, bounds: image.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            return bytes
+        }
+        let writer = TextArtist(size: CGSize(width: 1080, height: 1920), fontName: "Helvetica-Bold")
+        var text = TextOverlay(text: "Sale today", look: .plain, at: SourcePoint(asset: "a", time: .zero))
+        var seen: Set<[UInt8]> = []
+        for font in WordFont.allCases where font != .clean {
+            #expect(CTFontCopyPostScriptName(CTFontCreateWithName(font.name as CFString, 40, nil)) as String == font.name)
+            text.font = font
+            seen.insert(bytes(try #require(writer.drawing(of: text)).image))
+        }
+        #expect(seen.count == WordFont.allCases.count - 1)
+        text.colour = 0x4C8DFF
+        let blue = bytes(try #require(writer.drawing(of: text)).image)
+        #expect(stride(from: 0, to: blue.count, by: 4).contains { blue[$0 + 3] == 255 && abs(Int(blue[$0]) - 0x4C) < 4 && blue[$0 + 2] > 250 })
     }
 
     @Test func captionsSitWhereTheyWerePutAndWrapWhenTheyreBig() throws {

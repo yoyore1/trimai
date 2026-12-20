@@ -56,6 +56,9 @@ public struct TextOverlay: Hashable, Codable, Sendable, Identifiable {
     public var spot: Spot?
     /// What it was pinched to, in percent of its size. Nil is 100.
     public var scale: Int?
+    /// Nil is the app's own font, and a colour that fits the box.
+    public var font: WordFont?
+    public var colour: Int?
 
     public init(id: TextID = .unique(), text: String, look: Look = .card, place: Place = .top, size: Size = .medium, at: SourcePoint,
                 length: MediaTime = .seconds(3), spot: Spot? = nil, scale: Int? = nil) {
@@ -104,6 +107,23 @@ public struct Insert: Hashable, Codable, Sendable, Identifiable {
     }
 }
 
+extension TextOverlay {
+    /// The same words again at the same time, a little lower than they are now so both can be seen.
+    public func duplicate(from middle: Spot) -> TextOverlay {
+        var copy = TextOverlay(text: text, look: look, place: place, size: size, at: at, length: length, spot: middle.beside, scale: scale)
+        (copy.font, copy.colour) = (font, colour)
+        return copy
+    }
+}
+
+extension Insert {
+    public func duplicate() -> Insert {
+        var place = onTop
+        if let centre = place?.centre { place?.centre = centre.beside }
+        return Insert(file: file, from: from, at: at, length: length, onTop: place)
+    }
+}
+
 /// Something pinned to the footage, and when it's seen in the finished cut.
 public struct Placed<Item: Hashable & Sendable>: Hashable, Sendable {
     public let item: Item
@@ -146,6 +166,7 @@ extension EditState {
             guard !text.text.isEmpty, text.text.count <= TextOverlay.longest else { throw EditError.outOfBounds("text") }
             if let spot = text.spot, !spot.isValid { throw EditError.outOfBounds("place") }
             if let scale = text.scale, !TextOverlay.scales.contains(scale) { throw EditError.outOfBounds("size") }
+            if let colour = text.colour, !WordColour.limits.contains(colour) { throw EditError.outOfBounds("color") }
         }
         for insert in inserts ?? [] {
             try check(insert.at, insert.length)
@@ -240,7 +261,7 @@ extension SourceMaterial {
 }
 
 extension MediaTime {
-    func halfway(to other: MediaTime) -> MediaTime {
+    public func halfway(to other: MediaTime) -> MediaTime {
         let sum = self + other
         return MediaTime(value: sum.value, timescale: sum.timescale * 2)
     }

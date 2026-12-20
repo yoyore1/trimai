@@ -299,6 +299,46 @@ final class AppModel {
         for file in files where !needed.contains(file.lastPathComponent) { try? FileManager.default.removeItem(at: file) }
     }
 
+    // MARK: This week
+
+    var savedThisWeek: Int { Week.saved(projects, now: Date()) }
+    /// What was picked on the home screen, or what they said when they started. Nobody is given a goal.
+    var weeklyGoal: Int? { preferences.weeklyGoal ?? intro.estimate?.videosPerWeek }
+
+    // MARK: Leaving
+
+    /// There are no accounts yet, so this only goes back to the opening screen. Everything stays on the iPhone.
+    func logOut() {
+        preferences.weeklyGoal = weeklyGoal
+        startOver()
+    }
+
+    private func startOver() {
+        (path, sheet, tab) = ([], nil, .studio)
+        intro = OnboardingProgress()
+    }
+
+    /// Erases every project, recording and saved video. The minutes already used stay counted, because the plan is Apple's to cancel.
+    func eraseEverything() {
+        running?.task.cancel()
+        running = nil
+        for job in queue.jobs { close(job.id.rawValue, isDone: false) }
+        queue = JobQueue()
+        saveQueue()
+        let files = FileManager.default
+        var isDone = true
+        for folder in [storage.projects, storage.originals, storage.recordings, storage.exports, URL.temporaryDirectory] {
+            for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+                do { try files.removeItem(at: file) } catch { if folder != URL.temporaryDirectory { isDone = false } }
+            }
+        }
+        (projects, deleted, unreadable, changedDates) = ([], [], [], [:])
+        draft = Draft()
+        preferences.reset()
+        startOver()
+        say(isDone ? "Everything was erased" : "Some files couldn’t be erased. Try again.")
+    }
+
     // MARK: Bringing in footage
 
     /// Copies videos into the app and adds them to the draft. Returns how many made it and what went wrong.
@@ -425,13 +465,20 @@ final class AppModel {
 
     /// "Video, 18 Dec", then "Video, 18 Dec 2". A brief's own first line makes a better name.
     private func titles(_ count: Int) -> [String] {
-        let base = draft.brief?.sourceText.flatMap(Self.firstLine) ?? "Video, \(Date().formatted(.dateTime.month(.abbreviated).day()))"
+        let base = draft.brief?.sourceText.flatMap(Self.firstLine) ?? "\(Self.unnamed)\(Date().formatted(.dateTime.month(.abbreviated).day()))"
         var used = Set(projects.map(\.title) + queue.jobs.map(\.title))
         return (0..<count).map { _ in
-            var (title, copy) = (base, 1)
-            while !used.insert(title).inserted { copy += 1; title = "\(base) \(copy)" }
+            let title = Self.free(base, used)
+            used.insert(title)
             return title
         }
+    }
+
+    private static let unnamed = "Video, "
+    private static func free(_ name: String, _ used: Set<String>) -> String {
+        var (title, copy) = (name, 1)
+        while used.contains(title) { copy += 1; title = "\(name) \(copy)" }
+        return title
     }
 
     private static func firstLine(_ text: String) -> String? {
@@ -504,7 +551,9 @@ final class AppModel {
         // A cancelled job has already left the queue.
         guard queue[job.id] != nil else { return runNext() }
         switch result {
-        case .success(let project):
+        case .success(var project):
+            // A date says nothing. What was said does, and it can be renamed like any other.
+            if project.title.hasPrefix(Self.unnamed), let name = project.nameFromWords { project.title = Self.free(name, Set(projects.map(\.title))) }
             if save(project) {
                 close(job.id.rawValue, isDone: true)
                 queue.remove(job.id)

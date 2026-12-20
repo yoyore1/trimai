@@ -34,6 +34,12 @@
 - 1080p is the recommended quality. 4K shows only when the footage was filmed in 4K. No frame rate, bitrate or file type to choose.
 - Upright footage in a wide shape keeps its whole picture over a blurred copy. Filling the screen is one tap away.
 - The video's own footage decides its size. A line or hook filmed later fits into it.
+- No daily streak, ranks or coins. The home screen counts saved videos for the week, and only against a goal somebody picked.
+- Letters never get the color of the box behind them.
+- Deleting everything keeps the count of minutes used, so it can't be a way to get more.
+- What's being changed stays in view. Text, sound and Adjust open under the video, not as a page over it, and nothing starts playing by itself while somebody edits.
+- Pieces of the main video can't be duplicated yet. Each one can only be in the cut once, and changing that touches every rule.
+- A line is only left out with a new hook when it comes straight after the old hook and the new hook says it too.
 - Captions are one thing on the picture: moving or sizing the line on screen does it to all of them.
 - Pip never changes the light by himself, because it can change the colour of skin or a product. When a video is clearly dark he asks once.
 - Added sound gets quieter by itself while someone talks. The filmed voice stays joined to its picture.

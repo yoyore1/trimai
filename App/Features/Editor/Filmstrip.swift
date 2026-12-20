@@ -47,7 +47,7 @@ struct Filmstrip: View {
                 .frame(width: width * scale, height: Self.height, alignment: .leading)
                 .animation(.trimQuick, value: lifting?.next)
                 .padding(.vertical, 6)
-                if !editor.isComparing, editor.state.sounds != nil, width > 0 { SoundRow(editor: editor, width: width * scale) }
+                if !editor.isComparing, width > 0 { Lanes(editor: editor, width: width * scale) }
             }
         }
         .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
@@ -134,8 +134,8 @@ struct Filmstrip: View {
     private var extras: some View {
         let (state, material) = (editor.state, editor.material)
         return ZStack(alignment: .leading) {
-            ForEach(state.placedInserts(in: material), id: \.item.id) { line($0.range, Palette.brightMint).offset(y: -24) }
-            ForEach(state.placedTexts(in: material), id: \.item.id) { line($0.range, Palette.apricot).offset(y: 24) }
+            if editor.lanes != .inserts { ForEach(state.placedInserts(in: material), id: \.item.id) { line($0.range, Palette.brightMint).offset(y: -24) } }
+            if editor.lanes != .texts { ForEach(state.placedTexts(in: material), id: \.item.id) { line($0.range, Palette.apricot).offset(y: 24) } }
         }
         .allowsHitTesting(false)
     }

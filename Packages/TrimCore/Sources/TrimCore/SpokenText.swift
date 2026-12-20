@@ -31,6 +31,27 @@ enum SpokenText {
         return joinDigits(readNumbers(raw))
     }
 
+    /// Whether a whole line is said in there, give or take a word that was heard differently.
+    static func says(_ said: [String], _ line: [String]) -> Bool {
+        guard !line.isEmpty else { return false }
+        // How many words differ when the line is laid over its best place in what was said. Starting and stopping anywhere is free.
+        var row = [Int](repeating: 0, count: said.count + 1)
+        for (index, word) in line.enumerated() {
+            var next = [index + 1]
+            for (place, other) in said.enumerated() { next.append(min(row[place] + (word == other ? 0 : 1), row[place + 1] + 1, next[place] + 1)) }
+            row = next
+        }
+        return row.min()! <= line.count / 4
+    }
+
+    /// Where a sentence carries on when its first words were already said at the end of something else. Three words or more, so "and I" never counts.
+    static func handover(from said: [String], to words: [String]) -> Int? {
+        (1..<max(words.count, 1)).last { count in
+            let start = tokens(Array(words.prefix(count))).map(\.text)
+            return start.count >= 3 && said.suffix(start.count).elementsEqual(start)
+        }
+    }
+
     /// Splits where letters meet digits, and at hyphens. Apostrophes disappear: "don't" becomes "dont".
     private static func pieces(_ word: String) -> [String] {
         var result: [String] = []

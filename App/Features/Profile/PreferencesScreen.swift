@@ -18,9 +18,11 @@ struct PreferencesScreen: View {
             }
 
             heading("New videos start with")
+            label("Pauses")
             Segments(options: [(.relaxed, "Relaxed"), (.natural, "Natural"), (.tight, "Tight")], selection: $preferences.style.pace)
             Text("How much of each pause stays in.").trimType(.small).foregroundStyle(Palette.dim).padding(.top, 7).padding(.bottom, 12)
-            Segments(options: [(.vertical, "9:16"), (.wide, "16:9"), (.portrait, "4:5"), (.square, "1:1"), (.original, "As filmed")], selection: $preferences.style.shape)
+            label("Aspect ratio")
+            Segments(options: [(.vertical, "9:16"), (.wide, "16:9"), (.portrait, "4:5"), (.square, "1:1"), (.original, "As\u{A0}filmed")], selection: $preferences.style.shape)
             Text(ShapeSheet.about(preferences.style.shape)).trimType(.small).foregroundStyle(Palette.dim).padding(.top, 7).padding(.bottom, 12)
             ListBox {
                 ToggleRow("Captions", detail: "You can change this for each video", token: Token("captions.bubble.fill"), isOn: $preferences.style.captionsOn)
@@ -56,6 +58,10 @@ struct PreferencesScreen: View {
             }
         }
         .task(id: preferences.language) { canRead = await DeviceListener.canRead(preferences.locale) }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).trimType(.smallBold).foregroundStyle(Palette.text).padding(.bottom, 7)
     }
 
     private func heading(_ text: String) -> some View {

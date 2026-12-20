@@ -29,11 +29,15 @@ private struct EditorContent: View {
         VStack(spacing: 0) {
             bar
             viewer.padding(.horizontal, 12).padding(.top, 4)
-            prompt.padding(.top, 10)
-            transport.padding(.horizontal, 15).padding(.top, 6)
-            Filmstrip(editor: editor).padding(.horizontal, 21).padding(.top, 2)
-            Color.white.opacity(0.09).frame(height: 1).padding(.horizontal, 15).padding(.top, 9)
-            tools.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
+            if editor.draft != nil {
+                WritingBar(editor: editor)
+            } else {
+                if editor.panel == nil { prompt.padding(.top, 10) }
+                transport.padding(.horizontal, 15).padding(.top, 6)
+                Filmstrip(editor: editor).padding(.horizontal, 21).padding(.top, 2)
+                Color.white.opacity(0.09).frame(height: 1).padding(.horizontal, 15).padding(.top, 9)
+                tools.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
+            }
         }
         .background(Color(hex: 0x18191D).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
@@ -43,16 +47,11 @@ private struct EditorContent: View {
             switch sheet {
             case .pip: PipSheet(editor: editor)
             case .words: WordsSheet(editor: editor)
-            case .sound: SoundSheet(editor: editor)
-            case .text: TextSheet(editor: editor)
             case .clips: ClipsSheet(editor: editor)
             case .speed: SpeedSheet(editor: editor)
             case .voiceover: VoiceoverSheet(editor: editor)
             case .shape: ShapeSheet(editor: editor)
-            case .light(let part): LightSheet(editor: editor, part: part)
-            case .oneText(let id): TextSheet(editor: editor, id: id)
             case .oneClip(let id): ClipsSheet(editor: editor, id: id)
-            case .oneSound(let id): AddedSoundSheet(editor: editor, id: id)
             case .moment(let id): MomentSheet(editor: editor, id: id)
             case .hooks: HooksSheet(editor: editor)
             case .cuts: CutsSheet(editor: editor)
@@ -63,10 +62,11 @@ private struct EditorContent: View {
         }
         .onChange(of: editor.sheet) {
             guard let sheet = editor.sheet else { return }
+            editor.commit()
             editor.player.pause()
             if sheet == .words { editor.app.preferences.hasSeenWordsTip = true }
         }
-        .onDisappear { editor.player.pause() }
+        .onDisappear { editor.finishWriting(); editor.commit(); editor.player.pause() }
         .task { await editor.checkLight() }
         .alert("Rename project", isPresented: $isRenaming) {
             TextField("Name", text: $title)
@@ -123,16 +123,19 @@ private struct EditorContent: View {
             ZStack {
                 Palette.surround
                 PlayerSurface(player: editor.player.player)
-                // Out of the way while something on the picture is held.
-                if !editor.player.isPlaying, editor.player.isReady, editor.held == nil { PlayMark() }
+                // Out of the way while something on the picture is being changed.
+                if !editor.player.isPlaying, editor.player.isReady, editor.held == nil, editor.draft == nil, editor.panel == nil { PlayMark() }
                 if let problem = editor.player.problem { Text(problem).trimType(.small).foregroundStyle(.white) }
             }
             .overlay(alignment: .topLeading) {
                 if editor.isComparing { Chip(text: "Original", symbol: "film").padding(12) }
             }
             .overlay {
-                if editor.player.isReady, !editor.isComparing {
-                    PictureTouch(player: editor.player, held: $editor.held, showsGuides: editor.state.shape == .vertical, tap: editor.player.toggle) {
+                if editor.draft != nil {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { editor.finishWriting() }
+                } else if editor.player.isReady, !editor.isComparing {
+                    PictureTouch(player: editor.player, held: $editor.held, showsGuides: editor.state.shape == .vertical, tap: editor.player.toggle,
+                                 again: editor.editHeld, isTouching: { editor.isTouching = $0 }) {
                         editor.move($0, to: $1, size: $2, isDone: $3)
                     }
                 }
@@ -212,7 +215,7 @@ private struct EditorContent: View {
                 .trimType(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("clock")
             Spacer(minLength: 2)
             CompareButton(editor: editor)
-            Button { editor.compare(false) } label: { Pill(text: "Pip’s cut", isOn: !editor.isComparing) }
+            Button { editor.compare(false) } label: { Pill(text: "Pip’s edit", isOn: !editor.isComparing) }
                 .buttonStyle(.press).accessibilityAddTraits(editor.isComparing ? [] : .isSelected)
         }
         // One row has to hold all of it, so past this size the words would be cut off.
@@ -220,7 +223,7 @@ private struct EditorContent: View {
     }
 
     @ViewBuilder private var tools: some View {
-        if let part = editor.part { PartTools(editor: editor, part: part) } else if editor.held != nil || editor.heldSound != nil {
+        if let panel = editor.panel, panel.isOpen(over: editor) { EditorPanel(editor: editor, panel: panel) } else if let part = editor.part { PartTools(editor: editor, part: part) } else if editor.held != nil || editor.heldSound != nil {
             HeldTools(editor: editor)
         } else { allTools.overlay(alignment: .topLeading) { wordsTip.frame(height: 0, alignment: .bottom) } }
     }
@@ -249,11 +252,11 @@ private struct EditorContent: View {
             tool("Words", "text.quote", .words)
             tool("Cuts", "scissors", .cuts)
             tool("Captions", "captions.bubble", .captions, colour: state.captions.isOn ? on : off)
-            tool("Sound", "waveform", .sound, colour: state.sound?.isClean == true || state.sounds != nil ? on : off)
-            tool("Text", "textformat", .text, colour: state.texts == nil ? off : on)
+            tool("Sound", "waveform", colour: state.sound?.isClean == true || state.sounds != nil ? on : off) { editor.openSound() }
+            tool("Text", "textformat", colour: state.texts == nil ? off : on) { editor.openText() }
             tool("Clips", "photo.on.rectangle", .clips, colour: state.inserts == nil ? off : on)
-            tool("Light", "sun.max", .light(nil), colour: state.light == nil ? off : on)
-            tool("Shape", "aspectratio", .shape)
+            tool("Adjust", "slider.horizontal.3", colour: state.light == nil ? off : on) { editor.adjust(onlyThisClip: false) }
+            tool("Aspect ratio", "aspectratio", .shape)
             tool("Speed", "gauge.with.needle", .speed, colour: state.speed == nil ? off : on)
             tool("Hooks", "square.3.layers.3d", .hooks)
             tool("Brief", "list.clipboard", .brief, colour: hasIssue ? Palette.apricot : .white, hasDot: hasIssue)
@@ -261,14 +264,18 @@ private struct EditorContent: View {
     }
 
     private func tool(_ title: String, _ symbol: String, _ sheet: EditorModel.Sheet, colour: Color = .white, hasDot: Bool = false) -> some View {
-        Button { editor.app.preferences.hasSeenWordsTip = true; editor.sheet = sheet } label: { ToolLabel(title: title, symbol: symbol, colour: colour, hasDot: hasDot) }
+        tool(title, symbol, colour: colour, hasDot: hasDot) { editor.sheet = sheet }
+    }
+
+    private func tool(_ title: String, _ symbol: String, colour: Color, hasDot: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { editor.app.preferences.hasSeenWordsTip = true; action() } label: { ToolLabel(title: title, symbol: symbol, colour: colour, hasDot: hasDot) }
             .buttonStyle(.press).disabled(!editor.missing.isEmpty)
             .accessibilityLabel(hasDot ? "\(title), needs a look" : title).accessibilityIdentifier("tool-\(title)")
     }
 }
 
 /// Tools side by side. They share the width when they fit and slide when they don't.
-private struct ToolRow<Content: View>: View {
+struct ToolRow<Content: View>: View {
     let smallest: CGFloat
     @ViewBuilder let content: Content
     @State private var width: CGFloat = 0
@@ -282,7 +289,7 @@ private struct ToolRow<Content: View>: View {
     }
 }
 
-private struct ToolLabel: View {
+struct ToolLabel: View {
     let title: String
     let symbol: String
     var colour = Color.white
@@ -306,16 +313,12 @@ private struct HeldTools: View {
 
     var body: some View {
         ToolRow(smallest: 66) {
-            button("Done", "checkmark", colour: Palette.brightMint) { editor.held = nil; editor.hold(nil) }
-            button("Edit", "slider.horizontal.3") {
-                if let sound = editor.heldSound { return editor.sheet = .oneSound(sound) }
-                switch editor.held {
-                case .text(let id): editor.sheet = .oneText(id)
-                case .insert(let id): editor.sheet = .oneClip(id)
-                case .captions: editor.sheet = .captions
-                case nil: break
-                }
-            }
+            button("Done", "checkmark", colour: Palette.brightMint) { editor.letGo() }
+            if editor.heldSound != nil { button("Volume", "speaker.wave.2.fill") { editor.editHeld() } } else if case .text(let id) = editor.held {
+                button("Edit", "pencil") { editor.editHeld() }
+                button("Style", "paintpalette") { editor.panel = .style(id) }
+            } else { button("Edit", "slider.horizontal.3") { editor.editHeld() } }
+            if editor.held != .captions { button("Duplicate", "plus.square.on.square") { editor.duplicateHeld() } }
             button("Delete", "trash") { editor.deleteHeld() }
         }
     }
@@ -353,7 +356,7 @@ private struct PartTools: View {
                 }
             } label: { ToolLabel(title: "Speed", symbol: "gauge.with.needle", colour: part.clip.speed == nil ? .white : Palette.brightMint) }
                 .accessibilityIdentifier("part-Speed")
-            button("Light", "sun.max", colour: editor.state.edits[id]?.light == nil ? .white : Palette.brightMint) { editor.sheet = .light(id) }
+            button("Adjust", "slider.horizontal.3", colour: editor.state.edits[id]?.light == nil ? .white : Palette.brightMint) { editor.adjust(onlyThisClip: true) }
             Menu {
                 Button("Earlier", systemImage: "arrow.left") { editor.move(id, isEarlier: true) }.disabled((index ?? 0) == 0)
                 Button("Later", systemImage: "arrow.right") { editor.move(id, isEarlier: false) }.disabled(index.map { $0 >= editor.movable.count - 1 } ?? true)
@@ -364,6 +367,16 @@ private struct PartTools: View {
 
     private func button(_ title: String, _ symbol: String, colour: Color = .white, action: @escaping () -> Void) -> some View {
         Button(action: action) { ToolLabel(title: title, symbol: symbol, colour: colour) }.buttonStyle(.press).accessibilityIdentifier("part-\(title)")
+    }
+}
+
+extension EditorModel.Panel {
+    /// Text and sound only show their own small row while nothing is picked up. The tools for that thing come first.
+    @MainActor func isOpen(over editor: EditorModel) -> Bool {
+        switch self {
+        case .text, .sound: editor.held == nil && editor.heldSound == nil
+        default: true
+        }
     }
 }
 
@@ -396,7 +409,7 @@ private struct CompareButton: View {
     @State private var isHolding = false
 
     var body: some View {
-        Pill(text: editor.isComparing ? "Original" : "Compare", symbol: "eye", isOn: editor.isComparing)
+        Pill(text: "Original", symbol: "eye", isOn: editor.isComparing)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
@@ -416,7 +429,7 @@ private struct CompareButton: View {
                     }
             )
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-            .accessibilityLabel(editor.isComparing ? "Showing the original" : "Compare with the original")
+            .accessibilityLabel(editor.isComparing ? "Showing the original" : "Show the original")
             .accessibilityAction { editor.compare(!editor.isComparing) }
             .accessibilityIdentifier("compare")
     }
