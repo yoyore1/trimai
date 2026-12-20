@@ -1,8 +1,8 @@
 import SwiftUI
 import TrimCore
 
-/// Pip on the home screen: he snaps the clapperboard, hops, and comes down with his coffee. It plays when the app opens and when he's tapped,
-/// never by itself after that, and not at all with motion off.
+/// Pip on the home screen: he snaps the clapperboard, hops, and comes down with his coffee. It plays each time the home screen comes up,
+/// every ten seconds while it stays there, and when he's tapped. Not at all with motion off.
 struct PipShow: View {
     private struct Pose {
         /// 0 is the director, 1 is the coffee.
@@ -14,8 +14,8 @@ struct PipShow: View {
         var snap = 0.0
     }
 
-    private static var hasPlayed = false
     @Environment(\.allowsMotion) private var allowsMotion
+    @Environment(\.scenePhase) private var phase
     @State private var shows = 0
 
     var body: some View {
@@ -53,10 +53,14 @@ struct PipShow: View {
             Feedback.send(.choice)
             shows += 1
         }
-        .onAppear {
-            guard allowsMotion, !Self.hasPlayed else { return }
-            Self.hasPlayed = true
-            shows += 1
+        // Waits until the app is really in front and the screen has settled, so nobody misses it.
+        .task(id: allowsMotion && phase == .active) {
+            guard allowsMotion, phase == .active else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            while !Task.isCancelled {
+                shows += 1
+                try? await Task.sleep(for: .seconds(10))
+            }
         }
         .accessibilityHidden(true)
     }
