@@ -43,7 +43,7 @@ struct ReviewSheet: View {
         switch item.kind {
         case .quietMoment(let id):
             if let segment = editor.material.segment(id) {
-                box(segment, title: "A quiet moment", detail: "Nobody’s talking here, so Pip kept it in case it’s your shot.") {
+                box(segment, title: "Quiet part, keep it?", detail: "Nobody’s talking here, so Pip kept it in case it’s your shot.") {
                     Button("Cut it") { decide(item, [.removeRange(id)], "Cut a quiet moment", .cut) }
                     Button("Keep this") { decide(item, [.keepRange(id)], "Kept a quiet moment", .choice) }
                 }

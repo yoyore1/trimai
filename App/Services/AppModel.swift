@@ -264,6 +264,13 @@ final class AppModel {
 
     func original(_ asset: SourceAsset) -> URL { storage.original(asset) }
     func inserted(_ file: Insert.File) -> URL { storage.originals.appending(path: file.name) }
+    /// Listens to a voiceover on the phone and leaves out its long pauses and retakes. Nil keeps it as it was recorded.
+    func voiceoverCut(_ url: URL, recording: MediaRange, language: String?, pace: Pace) async -> VoiceoverCut? {
+        guard let words = try? await DeviceListener().words(in: url, locale: locale(language)) else { return nil }
+        let loudness = (try? await SoundReader.loudness(of: url)) ?? nil
+        return VoiceoverCut.make(words: words, loudness: loudness, recording: recording, pace: pace)
+    }
+
     func plan(for project: ProjectDocument) -> RenderPlan { RenderPlan(project: project, originals: original, inserts: inserted) }
 
     func missingFootage(in project: ProjectDocument) -> [SourceAsset] {

@@ -388,6 +388,39 @@ import Testing
         #expect(lines == [0, 1, 2, 3, 3] && follower.isAtEnd)
     }
 
+    @Test func bigBunchesOfFastTalkKeepUp() {
+        // The phone sends ten words at a time, with "um"s in them, and the talking never stops.
+        var follower = ScriptFollower(script: script)
+        follower.hear("I stopped buying um lattes this is sweet coffee")
+        #expect(follower.currentLine == 1)
+        follower.hear("I stopped buying um lattes this is sweet coffee it takes two minutes this is uh sweet coffee and I")
+        #expect(follower.currentLine == 3)
+    }
+
+    @Test func shortFormsCountTheSameEitherWay() {
+        var follower = ScriptFollower(script: "My name is Robin.\nI’m gonna show you my morning coffee.\nIt's so good")
+        read("my name's robin", into: &follower)
+        #expect(follower.currentLine == 0 && follower.pause() && follower.currentLine == 1)
+        read("I am going to show you my", into: &follower, after: "my name's robin")
+        #expect(follower.currentLine == 1 && follower.wordsSaid == 5)
+    }
+
+    @Test func aNameHeardAsOtherWordsStillEndsTheLine() {
+        var follower = ScriptFollower(script: "Hi my name is Robin\nI love this coffee so much")
+        read("hi my name is rob in", into: &follower)
+        #expect(follower.currentLine == 0 && follower.pause() && follower.currentLine == 1)
+    }
+
+    @Test func aLongWordSpelledNearlyRightCounts() {
+        var follower = ScriptFollower(script: "I tried this lipstick for a whole week\nAnd it never smudged once")
+        read("I tried this lipstik for a whole week and it never", into: &follower)
+        #expect(follower.currentLine == 1)
+        // Short words don't stretch: "it" is not "is".
+        var strict = ScriptFollower(script: "This is it\nNow the next line here")
+        read("this it is", into: &strict)
+        #expect(strict.wordsSaid < 3)
+    }
+
     @Test func aMisheardWordAtTheEndDoesNotHoldItBack() {
         var follower = ScriptFollower(script: script)
         follower.hear("I stopped buying lattes this is sweet")

@@ -261,7 +261,8 @@ extension FirstCut {
     @Test func silentAndWordlessClipsAreNeverEmptied() throws {
         let silent = SourceAsset(id: "silent", fileName: "silent.mov", duration: .seconds(9), hasAudio: false)
         let cut = try FirstCutBuilder.build([ClipEvidence(asset: silent, words: [])])
-        #expect(cut.timeline.duration == .seconds(9))
+        // Only the shake of starting and stopping the recording goes.
+        #expect(cut.timeline.duration == .milliseconds(8200))
         #expect(try cut.project().openReviewItems.isEmpty)
 
         var mumbles = Take()

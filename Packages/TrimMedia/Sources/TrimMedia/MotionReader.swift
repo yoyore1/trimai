@@ -19,8 +19,9 @@ public enum MotionReader {
     }
 
     private static func measure(_ url: URL, _ range: MediaRange) async -> [MotionSample] {
-        // Four looks a second is enough to see a pour. Long gaps are spread thinner.
-        let count = min(40, max(2, Int(range.duration.seconds * 4)))
+        // Four looks a second is enough to see a pour. Long gaps, like a whole clip filmed for a voiceover, are spread thinner.
+        let seconds = range.duration.seconds
+        let count = seconds > 10 ? min(120, Int(seconds * 2)) : max(2, Int(seconds * 4))
         let times = (0..<count).map { index in
             range.start + MediaTime(rounding: range.duration.seconds * (Double(index) + 0.5) / Double(count))
         }

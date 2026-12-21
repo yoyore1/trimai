@@ -200,7 +200,7 @@ public enum FirstCutBuilder {
         // Times that can't be true are worse than no words at all: cutting on them chops the clip into pieces.
         let heard = clip.words.flatMap { $0.hasBelievableTiming ? $0 : nil }
         let words = fitting(tidy(heard ?? [], in: clip.selection), to: clip.loudness)
-        if words.isEmpty {
+        if words.isEmpty || barelyTalks(words, in: clip.selection) {
             if heard == nil, let loudness = clip.loudness {
                 for (range, isQuiet) in quietStretches(loudness, in: clip.selection, atLeast: tuning.silenceWithoutWords,
                                                              lead: index == 0 ? tuning.openingLead : .zero) {
@@ -210,9 +210,10 @@ public enum FirstCutBuilder {
                 if parts.contains(where: { $0.kind != .silence }) { return mark(parts, clip.marks) }
                 parts = []
             }
-            add(clip.selection, .action)
-            for index in parts.indices { parts[index].isWholeClip = true }
-            return parts
+            // Filmed for a voiceover, or just a shot of the product. Being quiet is never a reason to cut it.
+            for (range, kind, isEdge) in quietClip(clip) { add(range, kind, isEdge: isEdge) }
+            for index in parts.indices where parts[index].kind == .action { parts[index].isWholeClip = true }
+            return mark(parts, clip.marks)
         }
 
         let groups = phraseGroups(words, tuning: tuning)
@@ -251,6 +252,57 @@ public enum FirstCutBuilder {
             add(rest, kind(of: rest, clip, sound, tuning), isEdge: true)
         }
         return mark(parts, clip.marks)
+    }
+
+    /// A few stray words in a long clip are a mumble, a word from the next room or the recogniser guessing at noise.
+    private static func barelyTalks(_ words: [HeardWord], in selection: MediaRange) -> Bool {
+        guard selection.duration >= .seconds(4) else { return false }
+        let spoken = words.reduce(MediaTime.zero) { $0 + $1.range.duration }
+        return words.count <= 2 || (words.count <= 6 && spoken.seconds < selection.duration.seconds * 0.08)
+    }
+
+    /// A clip with nobody talking keeps everything except the shake of starting and stopping the recording, and long stretches where
+    /// the picture barely changes compared with the rest of it.
+    private static func quietClip(_ clip: ClipEvidence) -> [(MediaRange, SourceSegment.Kind, Bool)] {
+        let selection = clip.selection
+        guard selection.duration >= .seconds(3) else { return [(selection, .action, false)] }
+        let samples = clip.motion.filter { selection.contains($0.range) }.sorted { $0.range.start < $1.range.start }
+        let amounts = samples.map(\.amount).sorted()
+        let usual = amounts.isEmpty ? 0 : amounts[amounts.count / 2]
+        var start = selection.start + .milliseconds(300)
+        var end = selection.end - .milliseconds(500)
+        if usual > 0 {
+            let shake = max(usual * 2.5, 0.04)
+            let (earliest, latest) = (selection.start + .milliseconds(1500), selection.end - .milliseconds(2000))
+            for sample in samples {
+                guard sample.range.start < earliest, sample.amount > shake else { break }
+                start = max(start, min(sample.range.end, earliest))
+            }
+            for sample in samples.reversed() {
+                guard sample.range.end > latest, sample.amount > shake else { break }
+                end = min(end, max(sample.range.start, latest))
+            }
+        }
+        var result: [(MediaRange, SourceSegment.Kind, Bool)] = [(MediaRange(start: selection.start, end: start), .silence, true)]
+        var cursor = start
+        if usual > 0 {
+            var still: MediaRange?
+            func close() {
+                defer { still = nil }
+                guard let run = still, run.duration >= .seconds(3) else { return }
+                let cut = MediaRange(start: run.start + .milliseconds(500), end: run.end - .milliseconds(500))
+                result.append((MediaRange(start: cursor, end: cut.start), .action, false))
+                result.append((cut, .silence, false))
+                cursor = cut.end
+            }
+            for sample in samples where sample.range.start >= start && sample.range.end <= end {
+                if sample.amount < usual * 0.25 { still = still.map { MediaRange(start: $0.start, end: sample.range.end) } ?? sample.range } else { close() }
+            }
+            close()
+        }
+        result.append((MediaRange(start: cursor, end: end), .action, false))
+        result.append((MediaRange(start: end, end: selection.end), .silence, true))
+        return result.filter { $0.0.isValid }
     }
 
     /// Recognisers sometimes return words that overlap or have no length.

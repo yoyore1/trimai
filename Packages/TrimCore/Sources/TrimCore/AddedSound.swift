@@ -16,11 +16,14 @@ public struct AddedSound: Hashable, Codable, Sendable, Identifiable {
     public var from: MediaTime
     /// The words it belongs to. Nil starts with the video, whatever the video starts with.
     public var at: SourcePoint?
+    /// How long it plays, not counting `skips`.
     public var length: MediaTime
     public var volume: Int
+    /// Parts of the file that aren't played, such as the long pauses and retakes of a voiceover. Nil plays it straight through.
+    public var skips: [MediaRange]?
 
     public init(id: SoundID = .unique(), title: String, kind: Kind, file: Insert.File, from: MediaTime = .zero, at: SourcePoint? = nil,
-                length: MediaTime, volume: Int? = nil) {
+                length: MediaTime, volume: Int? = nil, skips: [MediaRange]? = nil) {
         self.id = id
         self.title = title
         self.kind = kind
@@ -29,6 +32,22 @@ public struct AddedSound: Hashable, Codable, Sendable, Identifiable {
         self.at = at
         self.length = length
         self.volume = volume ?? (kind == .voiceover ? 100 : 60)
+        self.skips = skips?.isEmpty == true ? nil : skips
+    }
+
+    /// The parts of the file that play, one after another, in file times.
+    public var played: [MediaRange] {
+        var (result, cursor, left) = ([MediaRange](), from, length)
+        for skip in (skips ?? []).sorted(by: { $0.start < $1.start }) where skip.end > cursor && left > .zero {
+            if skip.start > cursor {
+                let part = min(skip.start - cursor, left)
+                result.append(MediaRange(start: cursor, end: cursor + part))
+                left = left - part
+            }
+            cursor = max(cursor, skip.end)
+        }
+        if left > .zero { result.append(MediaRange(start: cursor, end: cursor + left)) }
+        return result
     }
 }
 
@@ -85,7 +104,8 @@ extension Placed where Item == AddedSound {
         let timeline = state.timeline(in: material)
         let hasRoom = timeline.duration - range.end >= .milliseconds(500)
         let next = hasRoom ? timeline.sourceTime(at: range.end).map { SourcePoint(asset: $0.asset, time: $0.time) } : nil
-        return AddedSound(title: item.title, kind: item.kind, file: item.file, from: item.from, at: next ?? item.at, length: item.length, volume: item.volume)
+        return AddedSound(title: item.title, kind: item.kind, file: item.file, from: item.from, at: next ?? item.at, length: item.length, volume: item.volume,
+                          skips: item.skips)
     }
 
     /// Music steps back while somebody talks, and ends softly. A voiceover keeps its own level.
@@ -108,6 +128,25 @@ extension Placed where Item == AddedSound {
         return [SoundLevel(time: range.start, level: Self.level(at: range.start, in: changes))]
             + changes.filter { $0.time > range.start && $0.time < fade }
             + [SoundLevel(time: fade, level: Self.level(at: fade, in: changes)), SoundLevel(time: range.end, level: 0)]
+    }
+
+    /// Where each played part of the file is heard in the video, with how loud it is. A sound with nothing skipped is one part.
+    public func parts(talking: [MediaRange]) -> [(from: MediaTime, range: MediaRange, levels: [SoundLevel])] {
+        let levels = levels(talking: talking)
+        let played = item.played
+        guard played.count > 1 else { return [(item.from, range, levels)] }
+        var at = range.start
+        return played.compactMap { part in
+            guard at < range.end else { return nil }
+            let heard = MediaRange(start: at, end: min(at + part.duration, range.end))
+            at = heard.end
+            // Each part comes in and goes out quickly, so a join between two of them never clicks.
+            let fade = min(MediaTime.milliseconds(15), heard.duration.halfway(to: .zero))
+            let inside = levels.filter { $0.time > heard.start + fade && $0.time < heard.end - fade }
+            let shaped = [SoundLevel(time: heard.start, level: 0), SoundLevel(time: heard.start + fade, level: Self.level(at: heard.start + fade, in: levels))]
+                + inside + [SoundLevel(time: heard.end - fade, level: Self.level(at: heard.end - fade, in: levels)), SoundLevel(time: heard.end, level: 0)]
+            return (part.start, heard, shaped)
+        }
     }
 
     static func level(at time: MediaTime, in points: [SoundLevel]) -> Double {

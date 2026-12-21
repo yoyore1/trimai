@@ -33,6 +33,7 @@ The list the owner collected was built on 19 December 2026, and PROGRESS.md says
 1. **Real pictures beside Pip on the first question.** Five or six upright shots replace the grey stand-ins, there and on the cards of "Your week in edits". Ask before any picture of a person goes into this public repository. The demonstrations after it play a video, so they still need a real clip.
 2. **3D Cue and Scout on the second question.** Pip is 3D on the first question and flat on this one. All three should match.
 3. **A quote on the third question, only from a real person.** Someone who tried the app, in their own words, with their yes to the words and the name shown. Until there is one, the space holds a line from Pip that is clearly Pip's. After launch it can be a real App Store review. Never a made-up one.
+4. **Vision for voiceover footage.** The owner films 3 or 4 silent clips and types what they'd say over each. Then a test of cheap vision models picks the one that best finds the actions, so Pip can put each line on the moment it describes. Sending small pictures needs the owner's yes, the app's words about videos staying on the phone must change, and people must be asked first.
 
 ## After launch
 

@@ -177,6 +177,19 @@ private struct EditorContent: View {
                 CircleButton(symbol: "xmark", label: "Leave it as it is", look: .plain, size: 30) { editor.answerLight(false) }
             }
             .background(Color(hex: 0x35251F), in: .rect(cornerRadius: 15, style: .continuous))
+        } else if editor.project.asksForVoiceover, editor.missing.isEmpty {
+            HStack(spacing: 4) {
+                Button { editor.sheet = .voiceover } label: {
+                    HStack(spacing: 9) {
+                        Image("TrimPipFace").resizable().scaledToFit().frame(width: 26, height: 26)
+                        (Text("Nobody’s talking. ") + Text("Adding a voiceover?").foregroundStyle(Palette.apricot)).trimType(.smallBold).multilineTextAlignment(.leading)
+                    }
+                    .foregroundStyle(Color(hex: 0xFFE3D1)).padding(.leading, 12).frame(minHeight: 44)
+                }
+                .buttonStyle(.press).accessibilityLabel("Nobody’s talking. Adding a voiceover?").accessibilityIdentifier("ask-voiceover")
+                CircleButton(symbol: "xmark", label: "No voiceover", look: .plain, size: 30) { editor.skipVoiceover() }
+            }
+            .background(Color(hex: 0x35251F), in: .rect(cornerRadius: 15, style: .continuous))
         } else if !items.isEmpty {
             // Something the brief needs comes before a moment that's probably fine.
             let isBrief = !brief.isEmpty

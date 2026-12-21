@@ -283,6 +283,7 @@ final class CameraModel {
             }
         }
         cantFollow = nil
+        listener?.expect(follower.expectedWords)
         if !isRehearsing { recorder.listen(with: listener) }
     }
 

@@ -90,7 +90,9 @@ public struct RenderPlan: Hashable, Sendable {
             return Overlay(id: insert.id, url: inserts(insert.file), from: insert.file.duration == nil ? nil : insert.from, range: placed.range, place: place)
         }
         let talking = state.sounds == nil ? [] : state.talking(in: material)
-        let sounds = state.placedSounds(in: material).map { Sound(url: inserts($0.item.file), from: $0.item.from, range: $0.range, levels: $0.levels(talking: talking)) }
+        let sounds = state.placedSounds(in: material).flatMap { placed in
+            placed.parts(talking: talking).map { Sound(url: inserts(placed.item.file), from: $0.from, range: $0.range, levels: $0.levels) }
+        }
         self.init(pieces: pieces, captions: CaptionBuilder.lines(for: timeline, material: material, settings: state.captions), captionStyle: state.captions.style,
                   captionPlacement: state.captions.placement, shape: state.shape, texts: state.placedTexts(in: material),
                   cutaways: Self.cutaways(inserted, order: (state.inserts ?? []).filter { $0.onTop == nil }, inserts), overlays: overlays,

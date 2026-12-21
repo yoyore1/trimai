@@ -22,14 +22,18 @@ public struct ScriptFollower: Hashable, Sendable {
     /// What had been heard when the creator moved the script by hand. It says nothing about the new place.
     private var ignored: [String]?
 
-    private static let memory = 7
+    /// Fast talk arrives in big bunches, so this has room for more than one bunch.
+    private static let memory = 12
     private static let lookAhead = 28
     private static let lookBack = 40
 
     public init(script: String) {
         lines = Self.lines(of: script)
         tokens = lines.enumerated().flatMap { index, line in
-            SpokenText.tokens(line.split(whereSeparator: \.isWhitespace).map(String.init)).map { Token(text: $0.text, line: index, said: $0.words.upperBound + 1) }
+            let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            return SpokenText.tokens(words).flatMap { token in
+                Self.full(token.text, from: words[token.words.lowerBound]).map { Token(text: $0, line: index, said: token.words.upperBound + 1) }
+            }
         }
     }
 
@@ -119,14 +123,17 @@ public struct ScriptFollower: Hashable, Sendable {
     /// Takes everything heard so far in this take. Returns true when the line changed.
     @discardableResult
     public mutating func hear(_ transcript: String) -> Bool {
-        let heard = Array(SpokenText.tokens(transcript).suffix(Self.memory))
+        // "Um" and "uh" are never in a script, and fast talkers say plenty of them.
+        let heard = Array(Self.spoken(transcript).filter { !Speech.fillers.contains($0) }.suffix(Self.memory))
         last = heard
         guard !heard.isEmpty, heard != ignored else { return false }
         ignored = nil
         var found = bestEnd(for: heard)
         if found == nil {
             // A name is easily misheard. When only the last word is missing and something was said in its place, that was it.
-            if left == 1, position > 0, tokens[position - 1].line == currentLine, bestEnd(for: heard.dropLast())?.end == position {
+            // A name the phone doesn't know can come out as one, two or three words ("rob in" for "Robin").
+            if left == 1, position > 0, tokens[position - 1].line == currentLine,
+               (1...3).contains(where: { heard.count > $0 + 1 && bestEnd(for: heard.dropLast($0))?.end == position }) {
                 candidate = nil
                 isLineDone = true
                 return false
@@ -144,7 +151,7 @@ public struct ScriptFollower: Hashable, Sendable {
         // Live transcripts change their mind, so a place usually has to show up twice before the script moves. Fast talk moves
         // several words between two updates, so the second only has to agree with the direction. Four or more words in a row that
         // carry on from where the script was are proof enough the first time.
-        let carriesOn = found.matched >= 4 && match >= position && match - found.matched <= position + 1
+        let carriesOn = found.matched >= 4 && match >= position && match - found.matched <= position + 6
         let agrees = candidate.map { match >= $0 - 2 && match <= $0 + Self.memory } ?? false
         candidate = match
         guard carriesOn || agrees else { return false }
@@ -162,26 +169,27 @@ public struct ScriptFollower: Hashable, Sendable {
     private var left: Int { tokens[min(position, tokens.count)...].prefix { $0.line == currentLine }.count }
 
     /// The script position just after the words that best match what was heard last.
-    private func bestEnd(for heard: some BidirectionalCollection<String>) -> (end: Int, matched: Int)? {
-        let heard = Array(heard)
+    private func bestEnd(for words: some BidirectionalCollection<String>) -> (end: Int, matched: Int)? {
+        let heard = words.map(Close.init)
         guard let last = heard.last, !tokens.isEmpty else { return nil }
         var best: (end: Int, matched: Int, score: Double)?
         let first = max(1, position - Self.lookBack)
         for end in first...max(first, min(tokens.count, position + Self.lookAhead)) {
             // Anchoring on the last word heard stops a match from running ahead of the voice.
-            guard tokens[end - 1].text == last else { continue }
-            let nearby = tokens[max(0, end - heard.count - 2)..<end].map(\.text)
+            guard Close(tokens[end - 1].text) == last else { continue }
+            let nearby = tokens[max(0, end - heard.count - 2)..<end].map { Close($0.text) }
             let matched = TakeFinder.commonLength(heard, nearby)
             let isBackwards = end <= position - 2
             // Going back needs stronger proof, because common words repeat.
             let needed = min(isBackwards ? 4 : 2, tokens.count)
-            guard matched >= needed, Double(matched) >= 0.55 * Double(heard.count) else { continue }
+            // Judged on the most recent words. The rest are only there so a big bunch of fast talk still fits.
+            guard matched >= needed, Double(matched) >= 0.55 * Double(min(heard.count, 7)) else { continue }
             // Words come back all through a script. Leaving a line halfway takes more than one or two words of a later one.
             let line = tokens[end - 1].line
             if line > currentLine, !isLineDone, left > 1 {
-                let there = tokens[..<end].reversed().prefix { $0.line == line }.reversed().map(\.text)
+                let there = tokens[..<end].reversed().prefix { $0.line == line }.reversed().map { Close($0.text) }
                 // Unless the end of the line before was heard as well, because several words can arrive at once.
-                let wasFinished = end > there.count && heard.dropLast(there.count).suffix(2).contains(tokens[end - there.count - 1].text) && matched >= 4
+                let wasFinished = end > there.count && heard.dropLast(there.count).suffix(2).contains(Close(tokens[end - there.count - 1].text)) && matched >= 4
                 guard wasFinished || TakeFinder.commonLength(heard, there) >= 3 else { continue }
             }
             let distance = Double(abs(end - (position + 1)))
@@ -189,5 +197,67 @@ public struct ScriptFollower: Hashable, Sendable {
             if score > best?.score ?? -.infinity { best = (end, matched, score) }
         }
         return best.map { ($0.end, $0.matched) }
+    }
+
+    // MARK: Words that count as the same
+
+    /// Short forms, written or said either way: "I'm" is "I am" and "gonna" is "going to".
+    private static let shortForms: [String: [String]] = [
+        "im": ["i", "am"], "ive": ["i", "have"], "youre": ["you", "are"], "youve": ["you", "have"], "youll": ["you", "will"],
+        "theyre": ["they", "are"], "theyve": ["they", "have"], "weve": ["we", "have"], "dont": ["do", "not"], "doesnt": ["does", "not"],
+        "didnt": ["did", "not"], "cant": ["can", "not"], "cannot": ["can", "not"], "wont": ["will", "not"], "isnt": ["is", "not"],
+        "arent": ["are", "not"], "wasnt": ["was", "not"], "couldnt": ["could", "not"], "shouldnt": ["should", "not"],
+        "wouldnt": ["would", "not"], "gonna": ["going", "to"], "wanna": ["want", "to"], "gotta": ["got", "to"], "thats": ["that", "is"],
+        "whats": ["what", "is"], "theres": ["there", "is"], "heres": ["here", "is"], "hes": ["he", "is"], "shes": ["she", "is"],
+    ]
+
+    /// One word of a script or of what was heard, with any short form written out. "Name's" becomes "name is".
+    static func full(_ token: String, from word: String) -> [String] {
+        if let words = shortForms[token] { return words }
+        let written = word.replacingOccurrences(of: "’", with: "'").lowercased()
+        if token.count > 1, token.hasSuffix("s"), written.contains("'s") { return [String(token.dropLast()), "is"] }
+        return [token]
+    }
+
+    static func spoken(_ transcript: String) -> [String] {
+        let words = transcript.split(whereSeparator: \.isWhitespace).map(String.init)
+        return SpokenText.tokens(words).flatMap { full($0.text, from: words[$0.words.lowerBound]) }
+    }
+
+    /// A heard word that counts as a script word when it's spelled nearly the same. Short words never do, because "is" and "it"
+    /// are a letter apart.
+    private struct Close: Equatable {
+        let text: String
+        init(_ text: String) { self.text = text }
+
+        static func == (a: Close, b: Close) -> Bool {
+            guard a.text != b.text else { return true }
+            let (x, y) = (Array(a.text), Array(b.text))
+            let shorter = min(x.count, y.count)
+            guard shorter >= 4, abs(x.count - y.count) <= 2, x.allSatisfy(\.isLetter), y.allSatisfy(\.isLetter) else { return false }
+            return distance(x, y) <= (shorter >= 6 ? 2 : 1)
+        }
+
+        private static func distance(_ x: [Character], _ y: [Character]) -> Int {
+            var row = Array(0...y.count)
+            for (i, a) in x.enumerated() {
+                var previous = row[0]
+                row[0] = i + 1
+                for (j, b) in y.enumerated() {
+                    let next = min(row[j + 1] + 1, row[j] + 1, previous + (a == b ? 0 : 1))
+                    previous = row[j + 1]
+                    row[j + 1] = next
+                }
+            }
+            return row[y.count]
+        }
+    }
+
+    /// Unusual words of a script, such as names, for the phone to expect.
+    public var expectedWords: [String] {
+        let words = lines.flatMap { $0.split(whereSeparator: \.isWhitespace) }.map { $0.trimmingCharacters(in: .punctuationCharacters) }
+        var seen: Set<String> = []
+        return words.filter { $0.count >= 4 && seen.insert($0.lowercased()).inserted }.sorted { ($0.first?.isUppercase ?? false) && !($1.first?.isUppercase ?? false) }
+            .prefix(100).map { $0 }
     }
 }

@@ -16,6 +16,8 @@ public final class LiveListener: @unchecked Sendable {
     private var finish: (@Sendable () -> Void)?
     private var session = 0
     private var isOn = false
+    /// Words of the script, such as names, that the phone should be ready for.
+    private var expected: [String] = []
 
     /// Nil when this phone can't listen in this language without sending the sound away.
     public init?(locale: Locale, onText: @escaping @Sendable (String) -> Void) {
@@ -25,20 +27,23 @@ public final class LiveListener: @unchecked Sendable {
         self.onText = onText
     }
 
+    /// Used from the next start. Names the phone doesn't know are heard far more often when it's told to expect them.
+    public func expect(_ words: [String]) { lock.withLock { expected = Array(words.prefix(100)) } }
+
     public static func isSupported(_ locale: Locale) -> Bool {
         LanguageMatch.recogniser(for: locale)?.supportsOnDeviceRecognition ?? false
     }
 
     public func start() {
-        let current = lock.withLock { () -> Int in
+        let (current, expected) = lock.withLock { () -> (Int, [String]) in
             isOn = true
             session += 1
-            return session
+            return (session, self.expected)
         }
         #if compiler(>=6.2)
         if #available(iOS 26, macOS 26, *) {
             Task { [self] in
-                let newer = await NewerLive.start(locale: locale, onText: { [weak self] text in
+                let newer = await NewerLive.start(locale: locale, expecting: expected, onText: { [weak self] text in
                     guard let self, self.lock.withLock({ self.session == current }) else { return }
                     self.onText(text)
                 })
@@ -88,6 +93,7 @@ public final class LiveListener: @unchecked Sendable {
         next.taskHint = .dictation
         let current = lock.withLock { () -> Int? in
             guard isOn else { return nil }
+            next.contextualStrings = expected
             session += 1
             request = next
             return session
@@ -160,13 +166,18 @@ private enum NewerLive {
     }
 
     /// Nil when this phone or language can't, or its files aren't on the phone yet. Cuts download them, so they usually are.
-    static func start(locale: Locale, onText: @escaping @Sendable (String) -> Void) async -> Running? {
+    static func start(locale: Locale, expecting: [String], onText: @escaping @Sendable (String) -> Void) async -> Running? {
         guard SpeechTranscriber.isAvailable, let supported = LanguageMatch.best(for: locale, in: await SpeechTranscriber.supportedLocales) else { return nil }
         let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults],
                                             attributeOptions: [])
         guard await AssetInventory.status(forModules: [transcriber]) == .installed,
               let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { return nil }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
+        if !expecting.isEmpty {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = expecting
+            try? await analyzer.setContext(context)
+        }
         let (input, continuation) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(64))
         do {
             try await analyzer.start(inputSequence: input)

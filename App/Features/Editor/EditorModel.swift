@@ -671,6 +671,11 @@ final class EditorModel {
         darkFix = reading.suggestion
     }
 
+    /// "No" to the voiceover question. It's part of the edit, so undo brings the question back.
+    func skipVoiceover() {
+        apply([.markReviewed(ProjectDocument.voiceoverMark)], "No voiceover", feedback: nil)
+    }
+
     func answerLight(_ isYes: Bool) {
         guard let fix = darkFix else { return }
         apply((isYes ? [.setLight(fix)] : []) + [.markReviewed(ProjectDocument.lightMark)], isYes ? "Fixed the light" : "Kept the light")
