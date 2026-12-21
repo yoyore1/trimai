@@ -17,7 +17,7 @@ DEVELOPMENT_TEAM = YOURTEAMID
 // The App Store won't accept the app without a privacy policy.
 // TRIM_PRIVACY_URL = https:/$()/example.com/privacy
 
-// Signing in with Google, kept by Supabase. Use the publishable key, never the secret one.
+// Signing in with Google, kept by Supabase. Smarter Pip uses the same address, where Server/pip runs with the real bundle ID and its key. Use the publishable key, never the secret one.
 // TRIM_ACCOUNT_URL = https:/$()/yourproject.supabase.co
 // TRIM_ACCOUNT_KEY = sb_publishable_yourkey
 // TRIM_GOOGLE_CLIENT_ID = 000000000000-yourclient.apps.googleusercontent.com

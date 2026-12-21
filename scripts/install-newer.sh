@@ -89,7 +89,11 @@ PYTHON
 [ -n "$identity" ] || stop "no signing file for this phone. Press Run in Xcode once with the iPhone plugged in, then try again."
 
 rm -f "$app/OnlinePicker.key"
-if key="$(sed -n 's/^OPENROUTER_API_KEY=//p' LineTest/.env 2>/dev/null | tail -1 | tr -d '[:space:]')" && [ -n "$key" ]; then
+# The server holds the AI key. Until it has one, this copy for the owner's own iPhone carries it.
+server="$(value TRIM_ACCOUNT_URL | sed 's/\$()//g')"
+if [ -n "$server" ] && curl -s -m 20 "$server/functions/v1/pip" | grep -q '"ready":true'; then
+  echo "The server has the AI key, so this copy has none"
+elif key="$(sed -n 's/^OPENROUTER_API_KEY=//p' LineTest/.env 2>/dev/null | tail -1 | tr -d '[:space:]')" && [ -n "$key" ]; then
   printf '%s' "$key" >"$app/OnlinePicker.key"
   echo "Added your OpenRouter key to this copy"
 fi
@@ -98,7 +102,8 @@ plutil -replace CFBundleIdentifier -string "$bundle" "$app/Info.plist"
 # GitHub's build has no sign-in settings and only stand-in plans. This Mac adds its own.
 for pair in TrimAccountURL:TRIM_ACCOUNT_URL TrimAccountKey:TRIM_ACCOUNT_KEY TrimGoogleClientID:TRIM_GOOGLE_CLIENT_ID \
   TrimPlanWeekID:TRIM_PLAN_WEEK_ID TrimPlanProductID:TRIM_PLAN_PRODUCT_ID TrimPlanYearID:TRIM_PLAN_YEAR_ID \
-  TrimTrialMinutes:TRIM_TRIAL_MINUTES TrimWeeklyMinutes:TRIM_WEEKLY_MINUTES TrimMonthlyMinutes:TRIM_MONTHLY_MINUTES; do
+  TrimTrialMinutes:TRIM_TRIAL_MINUTES TrimWeeklyMinutes:TRIM_WEEKLY_MINUTES TrimMonthlyMinutes:TRIM_MONTHLY_MINUTES \
+  TrimPrivacyURL:TRIM_PRIVACY_URL; do
   setting="$(value "${pair#*:}" | sed 's/\$()//g')"
   [ -z "$setting" ] || plutil -replace "${pair%%:*}" -string "$setting" "$app/Info.plist"
 done

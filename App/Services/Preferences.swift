@@ -33,6 +33,8 @@ final class Preferences {
     var hasSeenWordsTip: Bool { didSet { save(hasSeenWordsTip, "trim.wordsTip") } }
     /// Whether logging in was offered already.
     var hasSeenSignIn: Bool { didSet { save(hasSeenSignIn, "trim.signIn") } }
+    /// Whether Pip may send the words of a video to an AI service. Nil until they were asked.
+    var letsPipUseAI: Bool? { didSet { save(letsPipUseAI, "trim.useAI") } }
     var film: FilmType? { didSet { save(film?.rawValue, "trim.film") } }
     /// Videos a week. Nil until somebody sets one here.
     var weeklyGoal: Int? { didSet { save(weeklyGoal, "trim.weeklyGoal") } }
@@ -58,6 +60,7 @@ final class Preferences {
         hasSeenRetakeTip = flag("trim.retakeTip", false)
         hasSeenWordsTip = defaults.bool(forKey: "trim.wordsTip")
         hasSeenSignIn = flag("trim.signIn", false)
+        letsPipUseAI = defaults.object(forKey: "trim.useAI") as? Bool
         film = defaults.string(forKey: "trim.film").flatMap(FilmType.init)
         weeklyGoal = defaults.object(forKey: "trim.weeklyGoal") as? Int
     }
@@ -86,6 +89,7 @@ final class Preferences {
         (name, handle, platform, namesFilesWithHandle) = (new.name, new.handle, new.platform, new.namesFilesWithHandle)
         (hasTouch, hasMotion, appearance, style, language) = (new.hasTouch, new.hasMotion, new.appearance, new.style, new.language)
         (mirrorsFrontCamera, hasCountdown, scriptSize, followsVoice) = (new.mirrorsFrontCamera, new.hasCountdown, new.scriptSize, new.followsVoice)
+        letsPipUseAI = new.letsPipUseAI
         (hasSeenRetakeTip, hasSeenWordsTip, hasSeenSignIn, film, weeklyGoal) = (new.hasSeenRetakeTip, new.hasSeenWordsTip, new.hasSeenSignIn, new.film, new.weeklyGoal)
     }
 

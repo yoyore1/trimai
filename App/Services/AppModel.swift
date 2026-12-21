@@ -614,21 +614,21 @@ final class AppModel {
 
     /// Chooses which lines stay. Nil leaves it to our own rules.
     private var picker: (any LinePicking)? {
-        #if DEBUG
-        return OnlinePicker.ready
-        #else
-        return nil
-        #endif
+        online
     }
+
+    /// Only once the creator said yes.
+    private var online: OnlinePicker? { preferences.letsPipUseAI == true ? .ready(proof: plans.proof) : nil }
+
+    /// The first video is when it matters, so that's when they're asked.
+    var asksAboutAI: Bool { OnlinePicker.isAvailable && preferences.letsPipUseAI == nil }
 
     /// Understands requests the phone's own Pip doesn't. Nil when there's none to ask.
     var thinker: (any PipThinking)? {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "TrimPretendPip") { return PretendPip() }
-        return OnlinePicker.ready
-        #else
-        return nil
         #endif
+        return online
     }
 
     // MARK: Filming for a project that exists

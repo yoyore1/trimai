@@ -10,6 +10,7 @@ struct ReviewScreen: View {
     @Environment(AppModel.self) private var app
     @State private var isPicking = false
     @State private var isConfirmingExit = false
+    @State private var asksAboutAI = false
     @State private var problem: String?
     @State private var erasing: Erasing?
     @State private var playing: PreviewRequest?
@@ -65,6 +66,10 @@ struct ReviewScreen: View {
         }
         .videoPicker(isPresented: $isPicking) { items in Task { problem = await app.importVideos(items) } }
         .sheet(item: $playing) { PreviewSheet(request: $0) }
+        .alert("Let Pip use AI?", isPresented: $asksAboutAI) {
+            Button("Not now", role: .cancel) { app.preferences.letsPipUseAI = false; start() }
+            Button("Sure") { app.preferences.letsPipUseAI = true; start() }
+        } message: { Text("He sends the words you say to an AI service, never your video.") }
         .confirmationDialog(erasing.map(question) ?? "", isPresented: Binding { erasing != nil } set: { if !$0 { erasing = nil } }, titleVisibility: .visible, presenting: erasing) { what in
             Button("Erase", role: .destructive) {
                 switch what {
@@ -132,6 +137,8 @@ struct ReviewScreen: View {
     }
 
     private func start() {
+        // A plan comes first. Then this is asked once, before any words are read.
+        if app.asksAboutAI, app.blocker(for: app.draft.spans) == nil { return asksAboutAI = true }
         do {
             try app.startCutting()
         } catch UsageError.needsPlan {

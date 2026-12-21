@@ -64,6 +64,12 @@ import Testing
         #expect(LineQuestion.prompt(for: lines) == "<lines>\n1. (quiet 1.2) Hello there.\n2. (quiet 0.0) Bye.\n</lines>")
     }
 
+    @Test func theServerAsksTheSameThing() throws {
+        let file = URL(fileURLWithPath: #filePath).appending(path: "../../../../../Server/pip/questions.ts").standardized
+        let server = try String(contentsOf: file, encoding: .utf8)
+        #expect(server.contains("rules: `\(LineQuestion.rules)`") && server.contains("rules: `\(PipQuestion.rules)`"))
+    }
+
     @Test func anAnswerThatCantBeUsedIsRefused() {
         #expect(LineQuestion.choice(from: #"{"cut":[1,3],"check":[2,9]}"#, lineCount: 4) == LineChoice(leftOut: [0, 2], toCheck: [1]))
         #expect(LineQuestion.choice(from: #"{"cut":[]}"#, lineCount: 4) == LineChoice(leftOut: []))

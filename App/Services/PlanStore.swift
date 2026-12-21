@@ -21,6 +21,8 @@ final class PlanStore {
     private(set) var plan: Plan
     /// Apple decides this, once per person.
     private(set) var canStartTrial = false
+    /// The App Store's signed word that there's a plan, for our server. Nil without one.
+    private(set) var proof: String?
     /// Waiting for a parent or the bank to approve.
     private(set) var isWaitingForApproval = false
 
@@ -75,6 +77,7 @@ final class PlanStore {
         }
         plan = found.first { $0.isUsable(at: Date()) } ?? found.first ?? .none
         if plan.isUsable(at: Date()) { isWaitingForApproval = false }
+        proof = statuses.first { Self.plan(from: $0, length: nil)?.isUsable(at: Date()) == true }?.transaction.jwsRepresentation
         try? saved.save(plan)
     }
 

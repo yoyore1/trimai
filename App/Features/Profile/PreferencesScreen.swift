@@ -28,12 +28,13 @@ struct PreferencesScreen: View {
                 ToggleRow("Captions", detail: "You can change this for each video", token: Token("captions.bubble.fill"), isOn: $preferences.style.captionsOn)
             }
 
-            #if DEBUG
-            if OnlinePicker.key != nil {
-                heading("Test build")
-                OnlinePickerRow()
+            if OnlinePicker.isAvailable {
+                heading("Pip")
+                ListBox {
+                    ToggleRow("Smarter Pip", detail: "Uses AI to pick lines and understand you. Sends the words, never the video", token: Token("sparkles"),
+                              isOn: Binding { preferences.letsPipUseAI ?? false } set: { preferences.letsPipUseAI = $0 })
+                }
             }
-            #endif
 
             heading("Camera")
             ListBox {
@@ -234,7 +235,7 @@ struct HelpScreen: View {
             }
             answer("How does Pip make a cut?", "Pip listens for pauses, false starts and lines you said again, and keeps the last good one. Quiet moments stay when something is happening in the picture. Every cut can be undone.")
             answer("What counts as a minute?", "A minute of new footage uses one minute of your plan. Editing, retrying, new versions and saving again don’t use any more, as long as it’s the same footage.")
-            answer("What leaves my iPhone?", "Not your videos, your words, your scripts or your briefs. Listening and editing happen on your iPhone. The App Store handles payments and tells TrimAI only whether you have a plan. If you log in, your name, email and Google picture are kept with your account until you delete it.")
+            answer("What leaves my iPhone?", "Never your videos, scripts or briefs. If you let Pip use AI, the words you say in a video and what you ask Pip go to an AI service. You can turn that off in Preferences. The App Store handles payments and tells TrimAI only whether you have a plan. If you log in, your name, email and Google picture are kept with your account until you delete it.")
             answer("What does Scout check?", "Scout looks for the words your brief asks for in what you actually say. It can’t see what’s in the picture, so it asks you to check those yourself. The brand still has the final say.")
             answer("Can I cancel and keep my videos?", "Yes. Everything you’ve made stays in TrimAI and can still be edited, saved and shared.")
             PlanLinks().padding(.top, 14)

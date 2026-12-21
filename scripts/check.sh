@@ -228,7 +228,7 @@ release() {
   [ -z "$found" ]; result $? "no sample footage or private files in the app${found:+: $found}"
   # Not grep -q: it stops early, and that would count as "not found".
   ! strings "$bundle/TrimAI" | grep "Not built yet" >/dev/null; result $? "no unfinished buttons in the app"
-  ! strings "$bundle/TrimAI" | grep "openrouter" >/dev/null; result $? "no test key or online picker in the app"
+  ! strings "$bundle/TrimAI" | grep "openrouter" >/dev/null; result $? "no test key or direct line to the AI service in the app"
   du -sh "$bundle" | awk '{print "App size: " $1}'
 }
 
