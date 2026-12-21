@@ -123,15 +123,31 @@ public struct ScriptFollower: Hashable, Sendable {
         last = heard
         guard !heard.isEmpty, heard != ignored else { return false }
         ignored = nil
-        guard let match = bestEnd(for: heard) else {
-            candidate = nil
+        var found = bestEnd(for: heard)
+        if found == nil {
             // A name is easily misheard. When only the last word is missing and something was said in its place, that was it.
-            if left == 1, position > 0, tokens[position - 1].line == currentLine, bestEnd(for: heard.dropLast()) == position { isLineDone = true }
+            if left == 1, position > 0, tokens[position - 1].line == currentLine, bestEnd(for: heard.dropLast())?.end == position {
+                candidate = nil
+                isLineDone = true
+                return false
+            }
+            // Fast talk is misheard more. One or two wrong words at the very end don't hide the ones before them.
+            for drop in [1, 2] where found == nil && heard.count - drop >= 3 {
+                found = bestEnd(for: heard.dropLast(drop)).flatMap { $0.matched >= 3 ? $0 : nil }
+            }
+        }
+        guard let found else {
+            candidate = nil
             return false
         }
-        // Live transcripts change their mind, so a position has to show up twice before the script moves.
-        guard let previous = candidate, abs(previous - match) <= 2 else { candidate = match; return false }
+        let match = found.end
+        // Live transcripts change their mind, so a place usually has to show up twice before the script moves. Fast talk moves
+        // several words between two updates, so the second only has to agree with the direction. Four or more words in a row that
+        // carry on from where the script was are proof enough the first time.
+        let carriesOn = found.matched >= 4 && match >= position && match - found.matched <= position + 1
+        let agrees = candidate.map { match >= $0 - 2 && match <= $0 + Self.memory } ?? false
         candidate = match
+        guard carriesOn || agrees else { return false }
         let next = tokens[max(match - 1, 0)].line
         // The end of the line before, heard once more after moving on. That's nothing new.
         if match == position, next < currentLine { return false }
@@ -146,10 +162,10 @@ public struct ScriptFollower: Hashable, Sendable {
     private var left: Int { tokens[min(position, tokens.count)...].prefix { $0.line == currentLine }.count }
 
     /// The script position just after the words that best match what was heard last.
-    private func bestEnd(for heard: some BidirectionalCollection<String>) -> Int? {
+    private func bestEnd(for heard: some BidirectionalCollection<String>) -> (end: Int, matched: Int)? {
         let heard = Array(heard)
         guard let last = heard.last, !tokens.isEmpty else { return nil }
-        var best: (end: Int, score: Double)?
+        var best: (end: Int, matched: Int, score: Double)?
         let first = max(1, position - Self.lookBack)
         for end in first...max(first, min(tokens.count, position + Self.lookAhead)) {
             // Anchoring on the last word heard stops a match from running ahead of the voice.
@@ -170,8 +186,8 @@ public struct ScriptFollower: Hashable, Sendable {
             }
             let distance = Double(abs(end - (position + 1)))
             let score = Double(matched) - distance * (isBackwards ? 0.05 : 0.03)
-            if score > best?.score ?? -.infinity { best = (end, score) }
+            if score > best?.score ?? -.infinity { best = (end, matched, score) }
         }
-        return best?.end
+        return best.map { ($0.end, $0.matched) }
     }
 }

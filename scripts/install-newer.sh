@@ -47,10 +47,11 @@ if [ -n "$given" ]; then
   ditto "$given" "$work/TrimAI.app"
 else
   commit="$(git rev-parse HEAD)"
-  run="$(gh api "repos/{owner}/{repo}/actions/artifacts?name=iphone-app&per_page=50" \
-    --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_sha == \"$commit\")][0].workflow_run.id // empty")"
-  [ -n "$run" ] || stop "GitHub has no iPhone build of this commit yet. Push it, give it a few minutes and try again."
-  gh run download "$run" --name iphone-app --dir "$work/download"
+  # Two of GitHub's Macs may build the same commit. The first one ready is used.
+  found="$(gh api "repos/{owner}/{repo}/actions/artifacts?per_page=50" \
+    --jq "[.artifacts[] | select(.expired == false and (.name | startswith(\"iphone-app\")) and .workflow_run.head_sha == \"$commit\")] | sort_by(.created_at) | .[0] | select(.) | \"\\(.workflow_run.id) \\(.name)\"")"
+  [ -n "$found" ] || stop "GitHub has no iPhone build of this commit yet. Push it, give it a few minutes and try again."
+  gh run download "${found%% *}" --name "${found#* }" --dir "$work/download"
   tar -xzf "$work/download/TrimAI-iphone.tar.gz" -C "$work"
 fi
 app="$work/TrimAI.app"

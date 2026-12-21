@@ -11,17 +11,31 @@ concurrency:
   cancel-in-progress: true
 jobs:
   iphone:
-    name: iPhone build
-    runs-on: macos-26
+    # GitHub's newest Macs are sometimes all busy for a quarter of an hour. Its older Macs carry the same Xcode, so both are asked
+    # at once and whichever starts first does the job. scripts/install-newer.sh takes the first build that's ready.
+    name: iPhone build on ${{ matrix.mac }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mac: macos-26
+            xcode: ""
+          - mac: macos-15
+            xcode: /Applications/Xcode_26.3.app
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/check.sh phone
+      - env:
+          XCODE: ${{ matrix.xcode }}
+        run: |
+          [ -z "$XCODE" ] || sudo xcode-select -s "$XCODE"
+          scripts/check.sh phone
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: iphone-app
+          name: iphone-app-${{ matrix.mac }}
           path: CheckResults/TrimAI-iphone.tar.gz
           if-no-files-found: error
           retention-days: 7

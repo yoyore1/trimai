@@ -375,6 +375,27 @@ import Testing
         #expect(follower.currentLine == 0 && !follower.pause())
     }
 
+    @Test func fastTalkKeepsUp() {
+        // A fast talker: each update brings several new words, and none of them comes twice.
+        var follower = ScriptFollower(script: script)
+        var heard = ""
+        var lines: [Int] = []
+        for chunk in ["I stopped buying lattes", "this is sweet coffee", "it takes two minutes", "this is sweet coffee and", "I love it"] {
+            heard += " " + chunk
+            follower.hear(heard)
+            lines.append(follower.currentLine)
+        }
+        #expect(lines == [0, 1, 2, 3, 3] && follower.isAtEnd)
+    }
+
+    @Test func aMisheardWordAtTheEndDoesNotHoldItBack() {
+        var follower = ScriptFollower(script: script)
+        follower.hear("I stopped buying lattes this is sweet")
+        #expect(follower.currentLine == 1 && follower.wordsSaid == 3)
+        follower.hear("I stopped buying lattes this is sweet coffee it takes two lanuts")
+        #expect(follower.currentLine == 2 && follower.wordsSaid == 3)
+    }
+
     @Test func aSkippedLineIsNoticedFromItsWords() {
         var follower = ScriptFollower(script: script)
         read("I stopped it takes two", into: &follower)
