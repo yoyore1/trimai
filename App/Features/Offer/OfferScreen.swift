@@ -90,7 +90,7 @@ struct OfferScreen: View {
             let seconds = (Int(reel.length.seconds.rounded()), Int(project.timeline.duration.seconds.rounded()))
             VStack(spacing: 12) {
                 ShotRow(reel: reel, project: project, showsCut: showsCut).frame(height: height).accessibilityHidden(true)
-                Segments(options: [(false, "Original · \(seconds.0)s"), (true, "\(isTheirs ? "Your" : "Pip’s") cut · \(seconds.1)s")], selection: $showsCut)
+                Segments(options: [(false, "Original · \(seconds.0)s"), (true, "\(isTheirs ? "Your" : "Pip’s") edit · \(seconds.1)s")], selection: $showsCut)
                 Text(showsCut ? payoff(project) : "A pause. A retake. A quiet pour.").trimType(.body).foregroundStyle(Palette.dim).multilineTextAlignment(.center)
             }
             .task {

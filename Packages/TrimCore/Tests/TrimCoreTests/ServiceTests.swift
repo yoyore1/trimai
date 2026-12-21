@@ -318,6 +318,7 @@ import Testing
     @Test func waitsThroughSilenceAndOtherTalk() {
         var follower = ScriptFollower(script: script)
         read("I stopped buying lattes", into: &follower)
+        follower.pause()
         #expect(follower.currentLine == 1)
         for _ in 0..<5 { follower.hear("I stopped buying lattes") }
         read("hey can you close the door please", into: &follower)
@@ -335,7 +336,49 @@ import Testing
         read("I stopped buying lattes this is sweet coffee it takes two", into: &follower)
         #expect(follower.currentLine == 2)
         read("I stopped buying lattes", into: &follower, after: "it takes two sorry")
+        #expect(follower.currentLine == 0 && follower.wordsSaid == 4)
+        #expect(follower.pause() && follower.currentLine == 1 && follower.wordsSaid == 0)
+    }
+
+    @Test func aLineStaysUntilTheNextOneStartsOrThereIsAPause() {
+        var follower = ScriptFollower(script: "Hi my name is Robin\nI’m gonna be reviewing this coffee brand today\nI love coffee more than anything")
+        read("hi my name", into: &follower)
+        #expect(follower.wordsSaid == 3 && !follower.pause())
+        read("is robin", into: &follower, after: "hi my name")
+        #expect(follower.currentLine == 0 && follower.wordsSaid == 5)
+        read("i'm gonna", into: &follower, after: "hi my name is robin")
+        #expect(follower.currentLine == 1 && follower.wordsSaid == 2)
+        // "Coffee" is also in the next line. A pause in the middle changes nothing either.
+        read("be reviewing this coffee", into: &follower, after: "hi my name is robin i'm gonna")
+        #expect(!follower.pause() && follower.currentLine == 1 && follower.wordsSaid == 6)
+        read("brand today", into: &follower, after: "i'm gonna be reviewing this coffee")
         #expect(follower.currentLine == 1)
+        #expect(follower.pause() && follower.currentLine == 2)
+    }
+
+    @Test func aMisheardNameStillEndsTheLine() {
+        var follower = ScriptFollower(script: "Hi my name is Robin\nI’m gonna be reviewing this coffee")
+        read("hi my name is rubbing", into: &follower)
+        #expect(follower.currentLine == 0 && follower.pause() && follower.currentLine == 1)
+        read("i'm gonna", into: &follower, after: "hi my name is rubbing")
+        #expect(follower.currentLine == 1 && follower.wordsSaid == 2)
+    }
+
+    @Test func sayingItAgainKeepsTheLine() {
+        var follower = ScriptFollower(script: "I tried this for a week\nIt really works for me")
+        read("I tried this for a week", into: &follower)
+        read("I tried this", into: &follower, after: "i tried this for a week")
+        #expect(follower.currentLine == 0)
+        read("for a week", into: &follower, after: "i tried this for a week i tried this")
+        #expect(follower.currentLine == 0 && follower.pause() && follower.currentLine == 1)
+        read("I tried this for a", into: &follower, after: "i tried this for a week")
+        #expect(follower.currentLine == 0 && !follower.pause())
+    }
+
+    @Test func aSkippedLineIsNoticedFromItsWords() {
+        var follower = ScriptFollower(script: script)
+        read("I stopped it takes two", into: &follower)
+        #expect(follower.currentLine == 2)
     }
 
     @Test func manualControlWins() {
@@ -344,6 +387,12 @@ import Testing
         #expect(follower.currentLine == 3)
         follower.move(toLine: 9)
         #expect(follower.currentLine == 3)
+        // Words from before the tap don't pull it back.
+        follower.move(toLine: 0)
+        read("I stopped buying lattes", into: &follower)
+        follower.move(toLine: 2)
+        for _ in 0..<3 { follower.hear("I stopped buying lattes") }
+        #expect(follower.currentLine == 2)
         var empty = ScriptFollower(script: "  \n ")
         #expect(empty.lines.isEmpty)
         empty.hear("hello there")

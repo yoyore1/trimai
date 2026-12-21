@@ -46,6 +46,9 @@ final class CameraModel {
     /// Only for rehearsing. While filming, the camera passes its own sound on.
     @ObservationIgnored private lazy var microphone = Microphone()
     @ObservationIgnored private var waiting: Task<Void, Never>?
+    /// Runs out when nothing new is said for a moment.
+    @ObservationIgnored private var silence: Task<Void, Never>?
+    @ObservationIgnored private var heard = ""
     private let preferences: Preferences
     private let locale: Locale
     private let storage: Storage
@@ -343,6 +346,15 @@ final class CameraModel {
     private func hear(_ text: String) {
         guard isFilming, !isScriptPaused else { return }
         follower.hear(text)
+        // The same words can arrive several times. Only new ones mean somebody is still talking.
+        if text != heard {
+            heard = text
+            silence?.cancel()
+            silence = Task {
+                try? await Task.sleep(for: .milliseconds(550))
+                if !Task.isCancelled, isFilming, !isScriptPaused { follower.pause() }
+            }
+        }
         guard isRehearsing, follower.isAtEnd else { return }
         waiting?.cancel()
         waiting = Task {

@@ -37,6 +37,7 @@ private struct CameraContent: View {
     let purpose: AppModel.Camera
     @Bindable var model: CameraModel
     @Environment(AppModel.self) private var app
+    @Environment(\.allowsMotion) private var allowsMotion
     @State private var isEditingScript = false
     @State private var isPicking = false
     @State private var isImporting = false
@@ -143,28 +144,40 @@ private struct CameraContent: View {
     // MARK: Script
 
     /// Sits right under the lens, so reading it still looks like eye contact. It can be dragged out of the way.
+    /// It scrolls like a teleprompter: the line being said stays in one place, the last one fades above it and the next one waits below.
     private var scriptCard: some View {
         let line = model.follower.currentLine
-        let lines = model.follower.lines
-        return VStack(spacing: 9) {
-            Text(lines[line]).trimType(.section, size: app.preferences.scriptSize).foregroundStyle(Palette.brightMint)
-                .contentTransition(.opacity).accessibilityLabel("Current line: \(lines[line])").accessibilityIdentifier("current-line")
-            if line + 1 < lines.count {
-                Button { model.step(1) } label: {
-                    Text(lines[line + 1]).trimType(.body, size: app.preferences.scriptSize * 0.73).foregroundStyle(.white)
-                        .frame(minHeight: 30).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("Next line: \(lines[line + 1])")
+        return VStack(spacing: 6) {
+            ScriptReel(line: line) {
+                Text("A").trimType(.section, size: app.preferences.scriptSize).hidden().accessibilityHidden(true)
+                ForEach(Array(model.follower.lines.enumerated()), id: \.offset) { index, text in scriptLine(text, index - line) }
+            }
+            .mask {
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14), .init(color: .black, location: 0.84),
+                                       .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
             }
             followSwitch
         }
-        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
         .background(Color(hex: 0x191619).opacity(hasDarkCard ? 0.94 : 0.72), in: .rect(cornerRadius: 22, style: .continuous))
         .offset(y: min(max(cardOffset + drag, 0), 300))
         .gesture(DragGesture(minimumDistance: 8).updating($drag) { value, drag, _ in drag = value.translation.height }
             .onEnded { cardOffset = min(max(cardOffset + $0.translation.height, 0), 300) })
-        .animation(.trimQuick, value: line)
+        .animation(allowsMotion ? .smooth(duration: 0.45) : nil, value: line)
         .padding(.top, 2)
+    }
+
+    /// How far a line is from the one being said: -1 is the last one, 1 the next. Every line is the same kind of view, so it slides instead of jumping.
+    private func scriptLine(_ text: String, _ distance: Int) -> some View {
+        let words = text.split(whereSeparator: \.isWhitespace), said = distance == 0 ? model.follower.wordsSaid : 0
+        let colour = distance == 0 ? Palette.brightMint : .white.opacity(distance < 0 ? 0.4 : 0.75)
+        return (Text(words.prefix(said).joined(separator: " ")).foregroundStyle(colour.opacity(0.45))
+            + Text(said > 0 && said < words.count ? " " : "") + Text(words.dropFirst(said).joined(separator: " ")).foregroundStyle(colour))
+            .trimType(.section, size: app.preferences.scriptSize).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
+            .contentShape(Rectangle()).onTapGesture { if abs(distance) == 1 { model.step(distance) } }
+            .accessibilityElement(children: .ignore).accessibilityHidden(abs(distance) > 1)
+            .accessibilityLabel("\(distance == 0 ? "Current" : distance < 0 ? "Last" : "Next") line: \(text)")
+            .accessibilityAddTraits(distance == 0 ? .isStaticText : .isButton).accessibilityIdentifier(distance == 0 ? "current-line" : "script-line")
     }
 
     private var followSwitch: some View {
@@ -526,6 +539,33 @@ private struct TakesSheet: View {
             } catch {
                 problem = AppModel.words(for: error)
             }
+        }
+    }
+}
+
+/// Stacks the whole script and slides it so that the line being said is always in the same place. The first view is one row of text to measure by.
+private struct ScriptReel: Layout {
+    let line: Int
+    private let gap: CGFloat = 10
+
+    private func heights(_ subviews: Subviews, _ width: CGFloat?) -> (row: CGFloat, lines: [CGFloat]) {
+        let all = subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }
+        return (all.first ?? 0, Array(all.dropFirst()))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (row, lines) = heights(subviews, proposal.width)
+        let now = lines.indices.contains(line) ? lines[line] : row
+        return CGSize(width: proposal.width ?? 0, height: (row + gap) * 2 + max(now, row * 2))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (row, lines) = heights(subviews, bounds.width)
+        subviews.first?.place(at: bounds.origin, proposal: .init(width: bounds.width, height: row))
+        var y = bounds.minY + row + gap - lines.prefix(line).reduce(0) { $0 + $1 + gap }
+        for (view, height) in zip(subviews.dropFirst(), lines) {
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: .init(width: bounds.width, height: height))
+            y += height + gap
         }
     }
 }
