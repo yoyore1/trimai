@@ -5,7 +5,7 @@ import Security
 import SwiftUI
 import TrimCore
 
-/// Who is signed in. Only what Google shares, which is a name, an email address and a picture: no video, words or script ever goes with it.
+/// Who is signed in. Only what Apple or Google shares, which is a name, an email address and maybe a picture: no video, words or script ever goes with it.
 /// The server's address and the two public IDs come from the build settings, so a copy without them has no sign-in.
 @MainActor @Observable
 final class Account {
@@ -51,6 +51,9 @@ final class Account {
     }
 
     var isAvailable: Bool { setup != nil }
+    /// Apple's button only works in a copy that was signed for it.
+    var hasApple: Bool { isAvailable && Bundle.main.object(forInfoDictionaryKey: "TrimAppleSignIn") as? String == "YES" }
+    @ObservationIgnored private var appleNonce = ""
 
     // MARK: Signing in
 
@@ -96,6 +99,28 @@ final class Account {
         return true
     }
 
+    /// What Apple's own sheet asks for. The one-time secret ties its answer to this request.
+    func prepare(_ request: ASAuthorizationAppleIDRequest) {
+        appleNonce = Self.random()
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = Self.hash(appleNonce).hex
+    }
+
+    /// True once the server knows who it is, false when the creator closed Apple's sheet.
+    func signIn(with answer: Result<ASAuthorization, Error>) async throws -> Bool {
+        guard setup != nil, !isWorking else { return false }
+        isWorking = true
+        defer { isWorking = false }
+        let authorization: ASAuthorization
+        do { authorization = try answer.get() } catch let error as ASAuthorizationError where error.code == .canceled { return false }
+        guard let person = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let token = person.identityToken.flatMap({ String(data: $0, encoding: .utf8) }) else { throw Problem.refused }
+        // Apple tells the name to the app, only the very first time, and never to the server.
+        let name = person.fullName.map { PersonNameComponentsFormatter.localizedString(from: $0, style: .default) } ?? ""
+        try await open(["provider": "apple", "id_token": token, "nonce": appleNonce], kind: "id_token", name: name.isEmpty ? nil : name)
+        return true
+    }
+
     // MARK: Leaving
 
     /// This iPhone forgets the sign-in even when the server can't be reached.
@@ -122,7 +147,7 @@ final class Account {
 
     // MARK: The server
 
-    private func open(_ body: [String: String], kind: String) async throws {
+    private func open(_ body: [String: String], kind: String, name: String? = nil) async throws {
         struct Reply: Decodable {
             struct User: Decodable {
                 struct Details: Decodable { var full_name: String?; var name: String? }
@@ -137,7 +162,8 @@ final class Account {
         }
         guard let request = request("auth/v1/token?grant_type=\(kind)", body: body) else { throw Problem.refused }
         let reply = try JSONDecoder().decode(Reply.self, from: try await Self.send(request))
-        let person = Person(id: reply.user.id, email: reply.user.email, name: reply.user.user_metadata?.full_name ?? reply.user.user_metadata?.name)
+        let person = Person(id: reply.user.id, email: reply.user.email,
+                            name: reply.user.user_metadata?.full_name ?? reply.user.user_metadata?.name ?? name ?? (person?.id == reply.user.id ? person?.name : nil))
         let new = Session(access: reply.access_token, refresh: reply.refresh_token, ends: Date().addingTimeInterval(reply.expires_in), person: person)
         session = new
         Vault.save(try? JSONEncoder().encode(new))

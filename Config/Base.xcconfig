@@ -19,5 +19,7 @@ TRIM_PRIVACY_URL =
 TRIM_ACCOUNT_URL =
 TRIM_ACCOUNT_KEY =
 TRIM_GOOGLE_CLIENT_ID =
+// YES once the app ID has Sign in with Apple. The entitlements line goes with it, because Xcode can't sign without that.
+TRIM_APPLE_SIGN_IN = NO
 
 #include? "Signing.local.xcconfig"

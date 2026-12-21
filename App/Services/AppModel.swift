@@ -317,9 +317,12 @@ final class AppModel {
         Task { await account.signOut() }
     }
 
-    func signIn(with browser: WebAuthenticationSession) async -> Bool {
+    func signIn(with browser: WebAuthenticationSession) async -> Bool { await signIn { try await self.account.signIn(with: browser) } }
+    func signIn(with answer: Result<ASAuthorization, Error>) async -> Bool { await signIn { try await self.account.signIn(with: answer) } }
+
+    private func signIn(_ attempt: () async throws -> Bool) async -> Bool {
         do {
-            guard try await account.signIn(with: browser) else { return false }
+            guard try await attempt() else { return false }
             if preferences.name.isEmpty, let name = account.person?.name { preferences.name = name }
             preferences.hasSeenSignIn = true
             say("You’re logged in")

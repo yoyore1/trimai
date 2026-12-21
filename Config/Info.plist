@@ -16,6 +16,8 @@
 	<string>$(TRIM_ACCOUNT_KEY)</string>
 	<key>TrimAccountURL</key>
 	<string>$(TRIM_ACCOUNT_URL)</string>
+	<key>TrimAppleSignIn</key>
+	<string>$(TRIM_APPLE_SIGN_IN)</string>
 	<key>TrimGoogleClientID</key>
 	<string>$(TRIM_GOOGLE_CLIENT_ID)</string>
 	<key>TrimMonthlyMinutes</key>

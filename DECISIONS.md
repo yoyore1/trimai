@@ -96,6 +96,7 @@
 - The first screen has one button and nothing else to choose. The brief also put "Import a clip" and "Record with Cue" there. The owner removed them on 19 December 2026: onboarding should guide people before it asks them to pick. Their own video comes after the introduction, or at once if they skip it.
 - Signing in is asked once, after the introduction, with a way past it. Editing happens on the phone and the plan belongs to the person's Apple ID, so nothing needs an account yet.
 - Google's page opens in the system's own sign-in window, and the app talks to Google and Supabase directly, with no extra libraries. Only the name, email and picture Google shares are kept on the server. The sign-in itself sits in the iPhone's keychain.
+- Apple's button is Apple's own, the same size as Google's and above it. It's hidden in any copy that wasn't signed for it, because there it could only fail.
 - Delete account removes the account on the server first. If that fails, nothing on the phone is erased.
 
 - The demonstrations run through the real edit engine, and the offer shows the cut the creator just made.

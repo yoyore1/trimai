@@ -82,6 +82,7 @@ if choices:
     shutil.copy(path, os.path.join(work, "profile"))
     kept = {"application-identifier": wanted, "get-task-allow": True,
             "com.apple.developer.team-identifier": rights["com.apple.developer.team-identifier"]}
+    if "com.apple.developer.applesignin" in rights: kept["com.apple.developer.applesignin"] = ["Default"]
     plistlib.dump(kept, open(os.path.join(work, "rights.plist"), "wb"))
     print(mark)
 PYTHON
@@ -89,9 +90,10 @@ PYTHON
 [ -n "$identity" ] || stop "no signing file for this phone. Press Run in Xcode once with the iPhone plugged in, then try again."
 
 rm -f "$app/OnlinePicker.key"
-# The server holds the AI key. Until it has one, this copy for the owner's own iPhone carries it.
+# The server holds the AI key, and only answers someone with a plan. A copy signed with the general file can't buy one, so until the
+# server has its key and the exact signing file is here, this copy for the owner's own iPhone carries the key.
 server="$(value TRIM_ACCOUNT_URL | sed 's/\$()//g')"
-if [ -n "$server" ] && curl -s -m 20 "$server/functions/v1/pip" | grep -q '"ready":true'; then
+if grep -q applesignin "$work/rights.plist" && [ -n "$server" ] && curl -s -m 20 "$server/functions/v1/pip" | grep -q '"ready":true'; then
   echo "The server has the AI key, so this copy has none"
 elif key="$(sed -n 's/^OPENROUTER_API_KEY=//p' LineTest/.env 2>/dev/null | tail -1 | tr -d '[:space:]')" && [ -n "$key" ]; then
   printf '%s' "$key" >"$app/OnlinePicker.key"
@@ -107,6 +109,10 @@ for pair in TrimAccountURL:TRIM_ACCOUNT_URL TrimAccountKey:TRIM_ACCOUNT_KEY Trim
   setting="$(value "${pair#*:}" | sed 's/\$()//g')"
   [ -z "$setting" ] || plutil -replace "${pair%%:*}" -string "$setting" "$app/Info.plist"
 done
+# Apple's login button only shows in a copy whose signing file allows it.
+apple=NO; grep -q applesignin "$work/rights.plist" && apple=YES
+plutil -replace TrimAppleSignIn -string "$apple" "$app/Info.plist"
+echo "Sign in with Apple: $apple"
 cp "$work/profile" "$app/embedded.mobileprovision"
 # The parts inside are signed before the app around them.
 find "$app" \( -name '*.dylib' -o -name '*.framework' \) -print0 | while IFS= read -r -d '' part; do

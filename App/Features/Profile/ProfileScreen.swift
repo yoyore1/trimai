@@ -62,7 +62,7 @@ struct ProfileScreen: View {
             Label("Logged in\(person.email.map { " as \($0)" } ?? "")", systemImage: "checkmark.circle.fill")
                 .trimType(.small).foregroundStyle(Palette.dim).accessibilityIdentifier("logged-in")
         } else {
-            GoogleButton()
+            LoginButtons()
         }
     }
 

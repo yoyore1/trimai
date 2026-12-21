@@ -21,3 +21,7 @@ DEVELOPMENT_TEAM = YOURTEAMID
 // TRIM_ACCOUNT_URL = https:/$()/yourproject.supabase.co
 // TRIM_ACCOUNT_KEY = sb_publishable_yourkey
 // TRIM_GOOGLE_CLIENT_ID = 000000000000-yourclient.apps.googleusercontent.com
+
+// Sign in with Apple, once it's on for the app ID at Apple and for the bundle ID in Supabase.
+// TRIM_APPLE_SIGN_IN = YES
+// CODE_SIGN_ENTITLEMENTS = Config/TrimAI.entitlements

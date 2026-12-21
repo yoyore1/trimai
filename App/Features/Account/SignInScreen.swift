@@ -11,10 +11,10 @@ struct SignInScreen: View {
             Image("TrimPip").resizable().scaledToFit().frame(maxHeight: 230).accessibilityHidden(true)
             Text("Log in to TrimAI").trimType(.screen).foregroundStyle(Palette.text).multilineTextAlignment(.center)
                 .minimumScaleFactor(0.7).titleSizeLimit().accessibilityAddTraits(.isHeader).padding(.top, 22)
-            Text("Your videos stay on this iPhone. Google only shares your name, email and picture.").trimType(.body).foregroundStyle(Palette.dim)
+            Text("Your videos stay on this iPhone. We only get your name, email and picture.").trimType(.body).foregroundStyle(Palette.dim)
                 .multilineTextAlignment(.center).lineSpacing(2).padding(.top, 10)
             Spacer(minLength: 24)
-            GoogleButton()
+            LoginButtons()
             Button("Not now") { app.preferences.hasSeenSignIn = true }.buttonStyle(LinkStyle(colour: Palette.dim)).padding(.top, 6)
                 .disabled(app.account.isWorking).accessibilityIdentifier("skip-sign-in")
         }
@@ -24,13 +24,30 @@ struct SignInScreen: View {
     }
 }
 
+/// Every way to log in, the same size.
+struct LoginButtons: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if app.account.hasApple {
+                SignInWithAppleButton(.continue, onRequest: app.account.prepare) { answer in Task { _ = await app.signIn(with: answer) } }
+                    .signInWithAppleButtonStyle(scheme == .dark ? .white : .black).id(scheme)
+                    .frame(height: 55).clipShape(.rect(cornerRadius: 19, style: .continuous))
+                    .disabled(app.account.isWorking).accessibilityIdentifier("apple-sign-in")
+            }
+            GoogleButton()
+        }
+    }
+}
+
 struct GoogleButton: View {
-    var done: () -> Void = {}
     @Environment(AppModel.self) private var app
     @Environment(\.webAuthenticationSession) private var browser
 
     var body: some View {
-        Button { Task { if await app.signIn(with: browser) { done() } } } label: {
+        Button { Task { _ = await app.signIn(with: browser) } } label: {
             HStack(spacing: 11) {
                 if app.account.isWorking { ProgressView().tint(Color(hex: 0x1F1F1F)) } else { Image("GoogleMark").resizable().frame(width: 20, height: 20) }
                 Text("Continue with Google").trimType(.action)
