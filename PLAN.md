@@ -26,6 +26,27 @@ PROGRESS.md says what each check covered.
 9. Send the first version to the App Store. Payments, the key on the server in step 3 and a privacy address come first.
 10. M5, when the owner says so.
 
+## Editing any kind of video
+
+Decided 22 December 2026: the app grows to edit any video someone films, not more niches. Every edit comes down to the same five choices: what to keep, in what order, how long each part lasts, what goes on top (text, music, other shots, zooms) and how it feels. Only what decides "what to keep" changes from one kind of video to the next. So there is one engine that reads more signals, and the editor, undo, Review cuts, saving and `RenderPlan` stay the same for every kind.
+
+| Kind of video | What decides the cut | State |
+| --- | --- | --- |
+| Talking to the camera | The words | Built |
+| A voiceover over action | The voice, and what's in the picture | Voice built. The picture needs vision |
+| Montage: cinematic, travel, product, day in the life | The beat of the music, and the best-looking shots | Not started |
+| How-to, cooking, unboxing | The steps, in order | Partly, from the words |
+| Podcast, reaction | Who is talking, and how lively it is | Partly |
+
+In this order:
+
+1. **Vision test.** Small pictures from the owner's own clips go to a few cheap vision models. Each says what happens in each shot, and whether it's sharp, steady, well lit and has a face in it. The test scores them against what the owner says is there, and measures the cost and time for each video. Needs: the owner's clips, their yes to sending pictures, and money on the OpenRouter account. Item 4 under "Waiting for the owner" is the same test.
+2. **Voiceover over action, finished.** With vision, Pip puts each spoken line over the shot it describes and keeps the best part of each shot, not only the steadiest.
+3. **Music montage.** Find the beats in the song, let vision rank the shots, and change shots on the beat. One feature covers cinematic, travel, product and day-in-the-life videos.
+4. **A feel to pick.** Calm, fast or cinematic sets the pace, the music level and the transitions. It changes the numbers only, never which edit path is used.
+
+What stays true for every kind: the originals are never changed, Pip says why he cut something, every cut can be undone, and Pip asks before any picture leaves the iPhone.
+
 ## Waiting for the owner
 
 The list the owner collected was built on 19 December 2026, and PROGRESS.md says what each part covers. These are left because they need something only the owner has.

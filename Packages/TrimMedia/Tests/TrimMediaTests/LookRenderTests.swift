@@ -370,6 +370,24 @@ import UniformTypeIdentifiers
         #expect(try await CutRenderer.render(plan()).audioMix?.inputParameters.count == 3)
     }
 
+    @Test func aVoiceoverSkipsItsLongPauseWithoutAGap() async throws {
+        let folder = TestClip.folder
+        // Talking for 2 seconds, a 3 second pause, then 2 more seconds.
+        let voice = try await SoundImporter.keep(TestClip.make(seconds: 8, tones: [0...2, 5...7]), in: folder)
+        let silent = try await TestClip.make(seconds: 8, tones: nil)
+        var project = try single(8)
+        let over = AddedSound(id: "v", title: "Voiceover", kind: .voiceover, file: voice, length: .seconds(4), skips: [range(2000, 5000)])
+        try project.apply([.setAddedSound(over)], summary: "Voiceover")
+        let plan = RenderPlan(project: project, originals: { _ in silent }, inserts: { folder.appending(path: $0.name) })
+        let levels = try await RenderTests.loudness(CutRenderer.render(plan), stepMs: 50)
+        func level(_ second: Double) -> Double { levels[Int(second * 20)] }
+        // The pause is gone: sound all the way from 0 to 4 seconds, loudest on both sides of the join.
+        for second in [0.5, 1.5, 1.85, 2.15, 2.5, 3.5] { #expect(abs(level(second) - level(1)) < 1.5, "\(second)") }
+        #expect(level(5) < level(1) - 20 && level(7) < level(1) - 20)
+        let saved = try await CutExporter.export(plan, to: folder.appending(path: "voiceover.mp4"))
+        #expect(abs(saved.duration.seconds - 8) < 0.05)
+    }
+
     @Test func onlyTheSoundOfAVideoIsKept() async throws {
         let folder = TestClip.folder
         let file = try await SoundImporter.keep(TestClip.make(seconds: 3, tones: [0...3]), in: folder)

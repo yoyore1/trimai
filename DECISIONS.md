@@ -50,6 +50,8 @@
 - A new hook replaces the first sentence and nothing else, unless the creator marks more lines. Whole sentences only. What it replaces is hidden, not deleted. On screen it's always a "hook", never an "opening".
 - The language is never guessed. It comes from Preferences and can be changed for one video. English is the only one tested.
 
+- One engine edits every kind of video, decided on 22 December 2026. The five choices of an edit are always the same. What changes is the signal that decides what to keep: the words, the voice, the picture or the music's beat. New kinds of video add a signal, not a second editor or a second way to render. Vision comes first, because both voiceovers and montages need it.
+
 ## Brief
 
 - Captions never prove that something was said, and unsure words never prove a requirement.
